@@ -1,0 +1,95 @@
+import * as THREE from 'three';
+
+const RAIN_CONFIG = {
+    DROP_COUNT: 10000,
+    MIN_HEIGHT: 20,
+    MAX_HEIGHT: 30,
+    BOUNDS: 30,
+    DROP_SIZE: 0.03,
+    FALL_SPEED: 10,
+    COLOR: 0x4477aa
+};
+
+class RainSystem {
+    constructor(scene) {
+        this.scene = scene;
+        this.isRaining = false;
+        this.raindrops = null;
+        this.createRaindrops();
+    }
+
+    createRaindrops() {
+        // Geometrie voor regendruppels (kleine verticale lijnen)
+        const rainGeometry = new THREE.BufferGeometry();
+        const positions = new Float32Array(RAIN_CONFIG.DROP_COUNT * 3);
+        
+        // Maak willekeurige posities voor elke regendruppel
+        for (let i = 0; i < RAIN_CONFIG.DROP_COUNT; i++) {
+            const i3 = i * 3;
+            positions[i3] = (Math.random() * 2 - 1) * RAIN_CONFIG.BOUNDS; // x
+            positions[i3 + 1] = Math.random() * (RAIN_CONFIG.MAX_HEIGHT - RAIN_CONFIG.MIN_HEIGHT) + RAIN_CONFIG.MIN_HEIGHT; // y
+            positions[i3 + 2] = (Math.random() * 2 - 1) * RAIN_CONFIG.BOUNDS; // z
+        }
+        
+        rainGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        
+        // Materiaal voor regendruppels (semi-transparant blauwachtig)
+        const rainMaterial = new THREE.PointsMaterial({
+            color: RAIN_CONFIG.COLOR,
+            size: RAIN_CONFIG.DROP_SIZE,
+            transparent: true,
+            opacity: 0.6,
+            fog: true
+        });
+        
+        // Maak het particle system
+        this.raindrops = new THREE.Points(rainGeometry, rainMaterial);
+        this.raindrops.visible = false;
+        this.scene.add(this.raindrops);
+    }
+
+    startRain() {
+        if (this.raindrops) {
+            this.raindrops.visible = true;
+            this.isRaining = true;
+        }
+    }
+
+    stopRain() {
+        if (this.raindrops) {
+            this.raindrops.visible = false;
+            this.isRaining = false;
+        }
+    }
+
+    toggleRain() {
+        if (this.isRaining) {
+            this.stopRain();
+        } else {
+            this.startRain();
+        }
+    }
+
+    update(deltaTime) {
+        if (!this.isRaining || !this.raindrops) return;
+
+        const positions = this.raindrops.geometry.attributes.position.array;
+        
+        // Update positie van elke regendruppel
+        for (let i = 0; i < positions.length; i += 3) {
+            // Laat de druppel vallen
+            positions[i + 1] -= RAIN_CONFIG.FALL_SPEED * deltaTime;
+            
+            // Als de druppel te laag komt, reset naar boven
+            if (positions[i + 1] < 0) {
+                positions[i + 1] = RAIN_CONFIG.MAX_HEIGHT;
+                positions[i] = (Math.random() * 2 - 1) * RAIN_CONFIG.BOUNDS;
+                positions[i + 2] = (Math.random() * 2 - 1) * RAIN_CONFIG.BOUNDS;
+            }
+        }
+        
+        this.raindrops.geometry.attributes.position.needsUpdate = true;
+    }
+}
+
+export { RainSystem }; 

@@ -1,0 +1,161 @@
+import * as THREE from 'three';
+import { createAirplaneModel, createBirdFormation } from './buildings';
+
+const AIR_TRAFFIC_CONFIG = {
+    AIRPLANE_INTERVAL: {
+        MIN: 2 * 60 * 1000, // 2 minuten
+        MAX: 4 * 60 * 1000  // 4 minuten
+    },
+    BIRD_INTERVAL: {
+        MIN: 1.5 * 60 * 1000, // 1.5 minuten
+        MAX: 3 * 60 * 1000    // 3 minuten
+    },
+    FLIGHT_HEIGHT: {
+        BIRDS: 4,    // Vogels vliegen op 4 eenheden hoogte (net boven de gebouwen)
+        AIRPLANE: 6   // Vliegtuig vliegt op 8 eenheden hoogte
+    },
+    AIRPLANE_SPEED: 3,
+    BIRD_SPEED: 0.5,
+    FLIGHT_BOUNDS: 25 // Iets groter dan de zichtbare grid (40/2 + extra marge)
+};
+
+class AirTraffic {
+    constructor(scene, gridSize) {
+        this.scene = scene;
+        this.gridSize = gridSize;
+        this.activeFlights = [];
+        
+        this.lastAirplaneSpawn = 0;
+        this.lastBirdSpawn = 0;
+        this.nextAirplaneInterval = this.getRandomInterval('AIRPLANE');
+        this.nextBirdInterval = this.getRandomInterval('BIRD');
+    }
+
+    getRandomInterval(type) {
+        const config = AIR_TRAFFIC_CONFIG[`${type}_INTERVAL`];
+        return Math.random() * (config.MAX - config.MIN) + config.MIN;
+    }
+
+    getRandomEdgePoint() {
+        const bounds = AIR_TRAFFIC_CONFIG.FLIGHT_BOUNDS;
+        const isHorizontal = Math.random() < 0.5;
+        
+        if (isHorizontal) {
+            const x = Math.random() < 0.5 ? -bounds : bounds;
+            const z = (Math.random() * 2 - 1) * bounds;
+            return { 
+                position: new THREE.Vector3(x, 0, z), // Hoogte wordt later toegevoegd
+                target: new THREE.Vector3(-x, 0, z)
+            };
+        } else {
+            const z = Math.random() < 0.5 ? -bounds : bounds;
+            const x = (Math.random() * 2 - 1) * bounds;
+            return { 
+                position: new THREE.Vector3(x, 0, z),
+                target: new THREE.Vector3(x, 0, -z)
+            };
+        }
+    }
+
+    spawnAirplane() {
+        const airplane = createAirplaneModel();
+        const route = this.getRandomEdgePoint();
+        
+        // Zet de juiste vlieghoogte
+        route.position.y = AIR_TRAFFIC_CONFIG.FLIGHT_HEIGHT.AIRPLANE;
+        route.target.y = AIR_TRAFFIC_CONFIG.FLIGHT_HEIGHT.AIRPLANE;
+        
+        airplane.position.copy(route.position);
+        airplane.lookAt(route.target);
+        
+        this.scene.add(airplane);
+        this.activeFlights.push({
+            object: airplane,
+            target: route.target,
+            speed: AIR_TRAFFIC_CONFIG.AIRPLANE_SPEED,
+            type: 'airplane'
+        });
+    }
+
+    spawnBirds() {
+        const birds = createBirdFormation();
+        const route = this.getRandomEdgePoint();
+        
+        // Zet de juiste vlieghoogte
+        route.position.y = AIR_TRAFFIC_CONFIG.FLIGHT_HEIGHT.BIRDS;
+        route.target.y = AIR_TRAFFIC_CONFIG.FLIGHT_HEIGHT.BIRDS;
+        
+        birds.position.copy(route.position);
+        birds.lookAt(route.target);
+        
+        // Voeg wat willekeurige beweging toe aan de vogels (kleinere amplitude)
+        const originalY = birds.position.y;
+        birds.userData.flyOffset = 0;
+        birds.userData.updateFlight = () => {
+            birds.userData.flyOffset += 0.1;
+            birds.position.y = originalY + Math.sin(birds.userData.flyOffset) * 0.5; // Kleinere amplitude (0.5)
+        };
+        
+        this.scene.add(birds);
+        this.activeFlights.push({
+            object: birds,
+            target: route.target,
+            speed: AIR_TRAFFIC_CONFIG.BIRD_SPEED,
+            type: 'birds'
+        });
+    }
+
+    update(deltaTime) {
+        const currentTime = Date.now();
+
+        // Check voor nieuwe vliegtuigen
+        if (currentTime - this.lastAirplaneSpawn > this.nextAirplaneInterval) {
+            this.spawnAirplane();
+            this.lastAirplaneSpawn = currentTime;
+            this.nextAirplaneInterval = this.getRandomInterval('AIRPLANE');
+        }
+
+        // Check voor nieuwe vogels
+        if (currentTime - this.lastBirdSpawn > this.nextBirdInterval) {
+            this.spawnBirds();
+            this.lastBirdSpawn = currentTime;
+            this.nextBirdInterval = this.getRandomInterval('BIRD');
+        }
+
+        // Update alle actieve vluchten
+        for (let i = this.activeFlights.length - 1; i >= 0; i--) {
+            const flight = this.activeFlights[i];
+            const direction = new THREE.Vector3()
+                .subVectors(flight.target, flight.object.position)
+                .normalize();
+
+            flight.object.position.add(
+                direction.multiplyScalar(flight.speed * deltaTime)
+            );
+
+            // Roteer het object om naar de bewegingsrichting te kijken
+            flight.object.lookAt(flight.target);
+
+            // Update propeller voor vliegtuigen
+            if (flight.type === 'airplane' && flight.object.userData) {
+                // Zet de propeller op maximale snelheid
+                flight.object.userData.propellerSpeed = flight.object.userData.maxPropellerSpeed;
+                flight.object.userData.updatePropeller(deltaTime);
+            }
+
+            // Update vleugels voor vogels
+            if (flight.type === 'birds' && flight.object.userData && flight.object.userData.updateWings) {
+                flight.object.userData.updateWings(deltaTime);
+            }
+
+            // Verwijder vluchten die hun bestemming hebben bereikt
+            const distanceToTarget = flight.object.position.distanceTo(flight.target);
+            if (distanceToTarget < 0.1) {
+                this.scene.remove(flight.object);
+                this.activeFlights.splice(i, 1);
+            }
+        }
+    }
+}
+
+export { AirTraffic };

@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <!-- Google tag (gtag.js) -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-4WMLSJ7QSW"></script>
+    <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+
+    gtag('config', 'G-4WMLSJ7QSW');
+    </script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title data-i18n="general.title">Mijn Mini Stad Simulator</title>
+<script defer src="js/bundle.js"></script><link href="css/main.css" rel="stylesheet"></head>
+<body>
+    <div class="selection-mode-indicator">
+        <span data-i18n="modes.selection.title">Selectie modus</span>
+        <span class="close-selection-mode">&times;</span>
+    </div>
+    <div id="container"></div>
+    <div id="interface">
+        <div id="stats">
+            <h2 data-i18n="general.cityName">Mijn Mini Stad</h2>
+            <div><span data-i18n="stats.money">Geld</span>: <span class="coin">€</span><span id="money">100</span></div>
+            <div><span data-i18n="stats.population">Inwoners</span>: <span id="population">0</span></div>
+            <div class="happiness-container">
+                <span data-i18n="stats.happiness">Geluk</span>: 
+                <div class="happiness-bar">
+                    <div class="happiness-fill" id="happiness-fill"></div>
+                    <div class="happiness-indicator">
+                        <span class="happiness-sad">😢</span>
+                        <span class="happiness-happy">😊</span>
+                    </div>
+                </div>
+            </div>
+            <div class="day-container"><span data-i18n="stats.day">Dag</span>: <span id="day">1</span> <div class="day-timer" id="day-timer"></div></div>
+        </div>
+        <h3 data-i18n="buildings.buildingTitle">Gebouwen kopen:</h3>
+        <div class="buildings-tabs">
+            <div class="tab-buttons">
+                <button class="tab-button active" data-tab="houses" data-i18n="buildings.categories.houses">Huizen</button>
+                <button class="tab-button" data-tab="facilities" data-i18n="buildings.categories.facilities">Voorzieningen</button>
+            </div>
+            <div class="tab-content">
+                <div class="tab-panel active" id="houses">
+                    <button class="building-option" data-type="cottage" data-cost="20" data-income="1" data-population="1" data-happiness="7" data-i18n-building="buildings.types.cottage">Huisje (€20)</button>
+                    <button class="building-option" data-type="house" data-cost="35" data-income="2" data-population="2" data-i18n-building="buildings.types.house">Huis (€35)</button>
+                    <button class="building-option" data-type="villa" data-cost="50" data-income="2" data-population="4" data-happiness="5" data-i18n-building="buildings.types.villa">Villa (€50)</button>
+                    <button class="building-option" data-type="apartment" data-cost="100" data-income="8" data-population="16" data-happiness="10" data-i18n-building="buildings.types.apartment">Appartement (€100)</button>
+                    <button class="building-option" data-type="park" data-cost="15" data-income="1" data-happiness="5" data-population="0" data-i18n-building="buildings.types.park">Park (€15)</button>
+                    <button class="building-option" data-type="road" data-cost="5" data-income="0" data-happiness="5" data-population="0" data-i18n-building="buildings.types.road">Weg (€5)</button>
+                </div>
+                <div class="tab-panel" id="facilities">
+                    <button class="building-option" data-type="shop" data-cost="30" data-income="5" data-population="3" data-i18n-building="buildings.types.shop">Winkel (€30)</button>
+                    <button class="building-option" data-type="school" data-cost="50" data-income="5" data-happiness="10" data-population="0" data-i18n-building="buildings.types.school">School (€50)</button>
+                    <button class="building-option" data-type="hospital" data-cost="100" data-income="10" data-happiness="15" data-population="0" data-i18n-building="buildings.types.hospital">Ziekenhuis (€100)</button>
+                    <button class="building-option" data-type="firestation" data-cost="100" data-income="5" data-happiness="10" data-population="0" data-i18n-building="buildings.types.firestation">Brandweerkazerne (€100)</button>
+                    <button class="building-option" data-type="zoo" data-cost="500" data-income="20" data-happiness="25" data-population="0" data-i18n-building="buildings.types.zoo">Dierentuin (€500)</button>
+                </div>
+            </div>
+        </div>
+        <div id="save-actions">
+            <button id="reset" class="action-button" data-i18n="actions.reset">Opnieuw</button>
+            <button id="save-btn" class="action-button save-button" data-i18n="actions.save">Opslaan</button>
+            <button id="load-btn" class="action-button load-button" data-i18n="actions.load">Laden</button>
+        </div>
+    </div>
+    <div id="message"></div>
+    <button id="instructions-toggle">?</button>
+    <div id="instructions">
+        <h3 data-i18n="instructions.title">Hoe speel je:</h3>
+        <div data-i18n="instructions.steps">
+            <p>1. Klik op de knoppen om gebouwen te kopen</p>
+            <p>2. Plaats gebouwen door op het veld te klikken</p>
+            <p>3. Bouw wegen om huizen met winkels en scholen te verbinden</p>
+            <p>4. Mensen en auto's gebruiken je wegen om zich te verplaatsen</p>
+            <p>5. Zonder wegen worden bewoners ongelukkig</p>
+            <p>6. Maak een grote, goed verbonden stad!</p>
+            <p>7. Klik op een gebouw om het te selecteren, verwijderen of roteren</p>
+        </div>
+    </div>
+    
+    <!-- Save Game Modal -->
+    <div id="save-modal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 data-i18n="actions.save">Opslaan</h2>
+                <span class="close-modal">&times;</span>
+            </div>
+            <div class="modal-body">
+                <div class="save-slot">
+                    <div class="save-slot-info">
+                        <input type="text" id="save-name-1" data-i18n-placeholder="saveLoad.slots.city" data-placeholder-params='{"number": "1"}'>
+                        <span id="save-date-1" data-i18n="saveLoad.slots.empty">Leeg slot</span>
+                    </div>
+                    <div class="save-slot-actions">
+                        <button class="save-slot-btn" data-slot="1" data-i18n="saveLoad.actions.save">Opslaan</button>
+                        <button id="delete-save-1" class="delete-slot-btn" data-slot="1" data-i18n="saveLoad.actions.delete">Verwijderen</button>
+                    </div>
+                </div>
+                <div class="save-slot">
+                    <div class="save-slot-info">
+                        <input type="text" id="save-name-2" data-i18n-placeholder="saveLoad.slots.city" data-placeholder-params='{"number": "2"}'>
+                        <span id="save-date-2" data-i18n="saveLoad.slots.empty">Leeg slot</span>
+                    </div>
+                    <div class="save-slot-actions">
+                        <button class="save-slot-btn" data-slot="2" data-i18n="saveLoad.actions.save">Opslaan</button>
+                        <button id="delete-save-2" class="delete-slot-btn" data-slot="2" data-i18n="saveLoad.actions.delete">Verwijderen</button>
+                    </div>
+                </div>
+                <div class="save-slot">
+                    <div class="save-slot-info">
+                        <input type="text" id="save-name-3" data-i18n-placeholder="saveLoad.slots.city" data-placeholder-params='{"number": "3"}'>
+                        <span id="save-date-3" data-i18n="saveLoad.slots.empty">Leeg slot</span>
+                    </div>
+                    <div class="save-slot-actions">
+                        <button class="save-slot-btn" data-slot="3" data-i18n="saveLoad.actions.save">Opslaan</button>
+                        <button id="delete-save-3" class="delete-slot-btn" data-slot="3" data-i18n="saveLoad.actions.delete">Verwijderen</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Load Game Modal -->
+    <div id="load-modal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 data-i18n="actions.load">Laden</h2>
+                <span class="close-modal">&times;</span>
+            </div>
+            <div class="modal-body">
+                <div class="load-slot">
+                    <div class="load-slot-info">
+                        <h3 id="load-info-1" data-i18n="saveLoad.slots.empty">Leeg slot</h3>
+                        <span id="load-date-1"></span>
+                    </div>
+                    <div class="save-slot-actions">
+                        <button class="load-slot-btn" data-slot="1" data-i18n="saveLoad.actions.load">Laden</button>
+                        <button id="delete-load-1" class="delete-slot-btn" data-slot="1" data-i18n="saveLoad.actions.delete">Verwijderen</button>
+                    </div>
+                </div>
+                <div class="load-slot">
+                    <div class="load-slot-info">
+                        <h3 id="load-info-2" data-i18n="saveLoad.slots.empty">Leeg slot</h3>
+                        <span id="load-date-2"></span>
+                    </div>
+                    <div class="save-slot-actions">
+                        <button class="load-slot-btn" data-slot="2" data-i18n="saveLoad.actions.load">Laden</button>
+                        <button id="delete-load-2" class="delete-slot-btn" data-slot="2" data-i18n="saveLoad.actions.delete">Verwijderen</button>
+                    </div>
+                </div>
+                <div class="load-slot">
+                    <div class="load-slot-info">
+                        <h3 id="load-info-3" data-i18n="saveLoad.slots.empty">Leeg slot</h3>
+                        <span id="load-date-3"></span>
+                    </div>
+                    <div class="save-slot-actions">
+                        <button class="load-slot-btn" data-slot="3" data-i18n="saveLoad.actions.load">Laden</button>
+                        <button id="delete-load-3" class="delete-slot-btn" data-slot="3" data-i18n="saveLoad.actions.delete">Verwijderen</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Action Toolbar (appears when object is selected) -->
+    <div id="action-toolbar" class="action-toolbar">
+        <button id="delete-button" class="toolbar-button delete-button" data-i18n-title="actions.delete">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+                <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>
+            </svg>
+        </button>
+        <button id="rotate-left-button" class="toolbar-button rotate-left-button" data-i18n-title="actions.rotateLeft">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+                <path d="M7.11 8.53L5.7 7.11C4.8 8.27 4.24 9.61 4.07 11h2.02c.14-.87.49-1.72 1.02-2.47zM6.09 13H4.07c.17 1.39.72 2.73 1.62 3.89l1.41-1.42c-.52-.75-.87-1.59-1.01-2.47zm1.01 5.32c1.16.9 2.51 1.44 3.9 1.61V17.9c-.87-.15-1.71-.49-2.46-1.03L7.1 18.32zM13 4.07V1L8.45 5.55 13 10V6.09c2.84.48 5 2.94 5 5.91s-2.16 5.43-5 5.91v2.02c3.95-.49 7-3.85 7-7.93s-3.05-7.44-7-7.93z"/>
+            </svg>
+        </button>
+        <button id="rotate-right-button" class="toolbar-button rotate-right-button" data-i18n-title="actions.rotateRight">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+                <path d="M15.55 5.55L11 1v3.07C7.06 4.56 4 7.92 4 12s3.05 7.44 7 7.93v-2.02c-2.84-.48-5-2.94-5-5.91s2.16-5.43 5-5.91V10l4.55-4.45zM19.93 11c-.17-1.39-.72-2.73-1.62-3.89l-1.42 1.42c.54.75.88 1.6 1.02 2.47h2.02zM13 17.9v2.02c1.39-.17 2.74-.71 3.9-1.61l-1.44-1.44c-.75.54-1.59.89-2.46 1.03zm3.89-2.42l1.42 1.41c.9-1.16 1.45-2.5 1.62-3.89h-2.02c-.14.87-.48 1.72-1.02 2.48z"/>
+            </svg>
+        </button>
+    </div>
+
+    <!-- Language Selector -->
+    <div class="language-selector">
+        <button class="language-btn" data-lang="nl">NL</button>
+        <button class="language-btn" data-lang="en">EN</button>
+    </div>
+</body>
+</html>

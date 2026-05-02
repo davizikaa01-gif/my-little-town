@@ -1,0 +1,983 @@
+import * as THREE from 'three';
+import { hasRoadAt, findNextRoadSegment } from './buildings';
+
+// Vehicle model
+function createVehicleModel(color, type = 'car') {
+    if (type === 'ambulance') {
+        return createAmbulanceModel();
+    }
+
+    // Regular car
+    const vehicle = new THREE.Group();
+    
+    // Car body - langwerpig in z-richting (vooruit/achteruit)
+    const body = new THREE.Mesh(
+        new THREE.BoxGeometry(0.2, 0.1, 0.4),
+        new THREE.MeshStandardMaterial({ color: color || (Math.random() < 0.5 ? 0xe53935 : 0x43a047) })
+    );
+    body.position.y = 0.1;
+    vehicle.add(body);
+    
+    // Car top - ook in z-richting
+    const top = new THREE.Mesh(
+        new THREE.BoxGeometry(0.15, 0.08, 0.2),
+        new THREE.MeshStandardMaterial({ color: 0x212121 })
+    );
+    top.position.set(0, 0.19, -0.05); // Schuif iets naar voren voor cabine-look
+    vehicle.add(top);
+    
+    // Wheels
+    const wheelGeometry = new THREE.CylinderGeometry(0.05, 0.05, 0.05, 8);
+    const wheelMaterial = new THREE.MeshStandardMaterial({ color: 0x212121 });
+    
+    const wheel1 = new THREE.Mesh(wheelGeometry, wheelMaterial);
+    wheel1.position.set(0.12, 0.05, 0.1);
+    wheel1.rotation.z = Math.PI / 2;
+    vehicle.add(wheel1);
+    
+    const wheel2 = new THREE.Mesh(wheelGeometry, wheelMaterial);
+    wheel2.position.set(-0.12, 0.05, 0.1);
+    wheel2.rotation.z = Math.PI / 2;
+    vehicle.add(wheel2);
+    
+    const wheel3 = new THREE.Mesh(wheelGeometry, wheelMaterial);
+    wheel3.position.set(0.12, 0.05, -0.1);
+    wheel3.rotation.z = Math.PI / 2;
+    vehicle.add(wheel3);
+    
+    const wheel4 = new THREE.Mesh(wheelGeometry, wheelMaterial);
+    wheel4.position.set(-0.12, 0.05, -0.1);
+    wheel4.rotation.z = Math.PI / 2;
+    vehicle.add(wheel4);
+    
+    vehicle.scale.set(0.5, 0.5, 0.5);
+    return vehicle;
+}
+
+// Ambulance model
+function createAmbulanceModel() {
+    const ambulance = new THREE.Group();
+    
+    // Main body - white ambulance body
+    const body = new THREE.Mesh(
+        new THREE.BoxGeometry(0.22, 0.15, 0.45),
+        new THREE.MeshStandardMaterial({ color: 0xffffff })
+    );
+    body.position.y = 0.12;
+    ambulance.add(body);
+    
+    // Front cabin
+    const cabin = new THREE.Mesh(
+        new THREE.BoxGeometry(0.22, 0.12, 0.15),
+        new THREE.MeshStandardMaterial({ color: 0xffffff })
+    );
+    cabin.position.set(0, 0.12, -0.15);
+    ambulance.add(cabin);
+    
+    // Red cross on sides
+    const redCrossMaterial = new THREE.MeshStandardMaterial({ color: 0xff0000 });
+    
+    // Left side cross
+    const leftCrossVertical = new THREE.Mesh(
+        new THREE.BoxGeometry(0.01, 0.08, 0.03),
+        redCrossMaterial
+    );
+    leftCrossVertical.position.set(0.12, 0.15, 0);
+    ambulance.add(leftCrossVertical);
+    
+    const leftCrossHorizontal = new THREE.Mesh(
+        new THREE.BoxGeometry(0.01, 0.03, 0.08),
+        redCrossMaterial
+    );
+    leftCrossHorizontal.position.set(0.12, 0.15, 0);
+    ambulance.add(leftCrossHorizontal);
+    
+    // Right side cross
+    const rightCrossVertical = new THREE.Mesh(
+        new THREE.BoxGeometry(0.01, 0.08, 0.03),
+        redCrossMaterial
+    );
+    rightCrossVertical.position.set(-0.12, 0.15, 0);
+    ambulance.add(rightCrossVertical);
+    
+    const rightCrossHorizontal = new THREE.Mesh(
+        new THREE.BoxGeometry(0.01, 0.03, 0.08),
+        redCrossMaterial
+    );
+    rightCrossHorizontal.position.set(-0.12, 0.15, 0);
+    ambulance.add(rightCrossHorizontal);
+    
+    // Back cross
+    const backCrossVertical = new THREE.Mesh(
+        new THREE.BoxGeometry(0.03, 0.08, 0.01),
+        redCrossMaterial
+    );
+    backCrossVertical.position.set(0, 0.15, 0.23);
+    ambulance.add(backCrossVertical);
+    
+    const backCrossHorizontal = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08, 0.03, 0.01),
+        redCrossMaterial
+    );
+    backCrossHorizontal.position.set(0, 0.15, 0.23);
+    ambulance.add(backCrossHorizontal);
+    
+    // Emergency lights (blue and red)
+    const blueLightGeometry = new THREE.BoxGeometry(0.05, 0.02, 0.05);
+    const blueLightMaterial = new THREE.MeshStandardMaterial({ 
+        color: 0x0000ff,
+        emissive: 0x0000ff,
+        emissiveIntensity: 0.5
+    });
+    
+    const blueLight = new THREE.Mesh(blueLightGeometry, blueLightMaterial);
+    blueLight.position.set(-0.06, 0.25, -0.15);
+    ambulance.add(blueLight);
+    
+    const redLightGeometry = new THREE.BoxGeometry(0.05, 0.02, 0.05);
+    const redLightMaterial = new THREE.MeshStandardMaterial({ 
+        color: 0xff0000,
+        emissive: 0xff0000,
+        emissiveIntensity: 0.5
+    });
+    
+    const redLight = new THREE.Mesh(redLightGeometry, redLightMaterial);
+    redLight.position.set(0.06, 0.25, -0.15);
+    ambulance.add(redLight);
+    
+    // Wheels
+    const wheelGeometry = new THREE.CylinderGeometry(0.05, 0.05, 0.05, 8);
+    const wheelMaterial = new THREE.MeshStandardMaterial({ color: 0x212121 });
+    
+    const wheel1 = new THREE.Mesh(wheelGeometry, wheelMaterial);
+    wheel1.position.set(0.13, 0.05, 0.15);
+    wheel1.rotation.z = Math.PI / 2;
+    ambulance.add(wheel1);
+    
+    const wheel2 = new THREE.Mesh(wheelGeometry, wheelMaterial);
+    wheel2.position.set(-0.13, 0.05, 0.15);
+    wheel2.rotation.z = Math.PI / 2;
+    ambulance.add(wheel2);
+    
+    const wheel3 = new THREE.Mesh(wheelGeometry, wheelMaterial);
+    wheel3.position.set(0.13, 0.05, -0.15);
+    wheel3.rotation.z = Math.PI / 2;
+    ambulance.add(wheel3);
+    
+    const wheel4 = new THREE.Mesh(wheelGeometry, wheelMaterial);
+    wheel4.position.set(-0.13, 0.05, -0.15);
+    wheel4.rotation.z = Math.PI / 2;
+    ambulance.add(wheel4);
+    
+    // Windshield
+    const windshieldGeometry = new THREE.PlaneGeometry(0.16, 0.09);
+    const windshieldMaterial = new THREE.MeshStandardMaterial({ 
+        color: 0xadd8e6,
+        transparent: true,
+        opacity: 0.7,
+        side: THREE.DoubleSide
+    });
+    
+    const windshield = new THREE.Mesh(windshieldGeometry, windshieldMaterial);
+    windshield.position.set(0, 0.15, -0.23);
+    windshield.rotation.x = Math.PI / 15; // Slight tilt
+    ambulance.add(windshield);
+    
+    ambulance.scale.set(0.6, 0.6, 0.6); // Slightly larger than regular cars
+    return ambulance;
+}
+
+// Spawn vehicle on a road
+function spawnVehicle(gameState, scene, gridX, gridZ) {
+    // Zorg dat lastVehicleId bestaat
+    ensureVehicleIds(gameState);
+    
+    // Find the nearest house
+    let nearestHouse = null;
+    let minDistance = Infinity;
+    
+    // Controleer eerst of er überhaupt huizen in de stad zijn
+    let hasHouses = false;
+    
+    for (let x = 0; x < gameState.gridSize; x++) {
+        for (let z = 0; z < gameState.gridSize; z++) {
+            const cell = gameState.grid[x][z];
+            if (cell && cell.userData && 
+                (cell.userData.type === 'house' || 
+                 cell.userData.type === 'villa' || 
+                 cell.userData.type === 'cottage')) {
+                hasHouses = true;
+                
+                const distance = Math.abs(x - gridX) + Math.abs(z - gridZ);
+                if (distance < minDistance) {
+                    minDistance = distance;
+                    nearestHouse = { x, z, type: cell.userData.type };
+                }
+            }
+        }
+    }
+    
+    // Log een waarschuwing als er geen huizen gevonden zijn
+    if (!hasHouses) {
+        console.warn("Geen huizen gevonden om voertuigen aan te koppelen");
+    }
+    
+    // If no house found or too far away, spawn a "default" vehicle not tied to a house
+    if (!nearestHouse || minDistance > 50) {
+        // Create a vehicle not tied to a house
+        const vehicle = createVehicleModel(Math.random() < 0.5 ? 0xe53935 : 0x43a047);
+        const id = gameState.lastVehicleId ? gameState.lastVehicleId++ : 1;
+        
+        // Position on the road - using consistent coordinate calculation
+        vehicle.position.set(gridX - 20 + 0.5, 0.09, gridZ - 20 + 0.5);
+        
+        // Random direction
+        const direction = Math.floor(Math.random() * 4); // 0: right, 1: down, 2: left, 3: up
+        
+        // Set initial rotation based on direction
+        switch (direction) {
+            case 0: // right
+                vehicle.rotation.y = Math.PI / 2;
+                break;
+            case 1: // down
+                vehicle.rotation.y = 0;
+                break;
+            case 2: // left
+                vehicle.rotation.y = -Math.PI / 2;
+                break;
+            case 3: // up
+                vehicle.rotation.y = Math.PI;
+                break;
+        }
+        
+        // Store in state with center of map as "home"
+        const vehicleData = {
+            id: id,
+            model: vehicle,
+            currentX: gridX,
+            currentZ: gridZ,
+            destinationX: null,
+            destinationZ: null,
+            direction: direction,
+            speed: 0.02 + Math.random() * 0.01,
+            homeX: 20, // Center of map as default "home"
+            homeZ: 20,
+            houseColor: Math.random() < 0.5 ? 0xe53935 : 0x43a047,
+            isDefault: true // Mark as default vehicle not tied to a specific house
+        };
+        
+        // Safety check for gameState.vehicles array
+        if (!gameState.vehicles) {
+            gameState.vehicles = [];
+        }
+        
+        gameState.vehicles.push(vehicleData);
+        scene.add(vehicle);
+        
+        return vehicleData;
+    }
+    
+    // Generate a consistent color for this house
+    const houseKey = `${nearestHouse.x},${nearestHouse.z}`;
+    // Use a hash function to generate a consistent but seemingly random color for each house
+    const hash = (houseKey.charCodeAt(0) * 31 + houseKey.charCodeAt(1)) % 360;
+    
+    // Convert HSL to hex color (simplified using predefined colors for now)
+    const colors = [0x3f51b5, 0xe91e63, 0x009688, 0xff9800, 0x795548, 0x9c27b0];
+    const houseColor = colors[hash % colors.length];
+    
+    const vehicle = createVehicleModel(houseColor);
+    const id = gameState.lastVehicleId ? gameState.lastVehicleId++ : 1;
+    
+    // Position on the road - using consistent coordinate calculation
+    vehicle.position.set(gridX - 20 + 0.5, 0.09, gridZ - 20 + 0.5);
+    
+    // Random direction
+    const direction = Math.floor(Math.random() * 4); // 0: right, 1: down, 2: left, 3: up
+    
+    // Set initial rotation based on direction (auto's z-as is zijn vooruit)
+    switch (direction) {
+        case 0: // right
+            vehicle.rotation.y = Math.PI / 2; // 90 graden, z-as naar rechts
+            break;
+        case 1: // down
+            vehicle.rotation.y = 0; // 0 graden, z-as naar beneden (vooruit)
+            break;
+        case 2: // left
+            vehicle.rotation.y = -Math.PI / 2; // -90 graden, z-as naar links
+            break;
+        case 3: // up
+            vehicle.rotation.y = Math.PI; // 180 graden, z-as naar boven
+            break;
+    }
+    
+    // Store in state
+    const vehicleData = {
+        id: id,
+        model: vehicle,
+        currentX: gridX,
+        currentZ: gridZ,
+        destinationX: null,
+        destinationZ: null,
+        direction: direction,
+        speed: 0.02 + Math.random() * 0.01,
+        homeX: nearestHouse.x, // Associate with nearest house
+        homeZ: nearestHouse.z,
+        houseColor: houseColor, // Save the color for reference
+        houseType: nearestHouse.type // Save the type of house
+    };
+    
+    // Safety check for gameState.vehicles array
+    if (!gameState.vehicles) {
+        gameState.vehicles = [];
+    }
+    
+    gameState.vehicles.push(vehicleData);
+    scene.add(vehicle);
+    
+    return vehicleData;
+}
+
+// Function to count the number of active vehicles for houses
+function countActiveVehiclesPerHouse(gameState) {
+    // Create a map to count vehicles per house
+    const vehiclesPerHouse = {};
+    
+    // Initialize all houses with 0 vehicles
+    for (let x = 0; x < gameState.gridSize; x++) {
+        for (let z = 0; z < gameState.gridSize; z++) {
+            const cell = gameState.grid[x][z];
+            if (cell && cell.userData && 
+                (cell.userData.type === 'house' || 
+                 cell.userData.type === 'villa' ||
+                 cell.userData.type === 'cottage')) {
+                const houseKey = `${x},${z}`;
+                vehiclesPerHouse[houseKey] = 0;
+            }
+        }
+    }
+    
+    // Count vehicles per house using the homeX and homeZ properties
+    for (const vehicle of gameState.vehicles) {
+        if (vehicle.homeX !== undefined && vehicle.homeZ !== undefined) {
+            const houseKey = `${vehicle.homeX},${vehicle.homeZ}`;
+            if (vehiclesPerHouse[houseKey] !== undefined) {
+                vehiclesPerHouse[houseKey]++;
+            }
+        }
+    }
+    
+    return vehiclesPerHouse;
+}
+
+// Function to update vehicle movement
+function updateVehicles(gameState, scene, delta) {
+    // Sanity check for the entire vehicles array
+    if (!gameState.vehicles || !Array.isArray(gameState.vehicles)) {
+        console.warn("Invalid vehicles array in gameState");
+        gameState.vehicles = [];
+        return;
+    }
+    
+    // Special handling for ambulance
+    if (gameState.disease && gameState.disease.ambulanceActive && gameState.disease.ambulance) {
+        updateAmbulance(gameState, scene, delta);
+    }
+    
+    for (let i = gameState.vehicles.length - 1; i >= 0; i--) {
+        try {
+            const vehicle = gameState.vehicles[i];
+            
+            // Skip if vehicle is invalid or index is out of bounds
+            if (i >= gameState.vehicles.length || !vehicle) {
+                if (i < gameState.vehicles.length) {
+                    gameState.vehicles.splice(i, 1);
+                }
+                continue;
+            }
+            
+            // Skip ambulance as it's handled separately
+            if (vehicle.type === 'ambulance') {
+                continue;
+            }
+            
+            // Complete validation of vehicle properties
+            if (!vehicle.model || 
+                typeof vehicle.currentX !== 'number' || 
+                typeof vehicle.currentZ !== 'number' ||
+                typeof vehicle.direction !== 'number' ||
+                !vehicle.model.position) {
+                
+                // Remove invalid vehicle
+                if (vehicle.model) {
+                    scene.remove(vehicle.model);
+                }
+                gameState.vehicles.splice(i, 1);
+                continue;
+            }
+            
+            // Move vehicle along road network - consistent coordinate calculation
+            const targetWorldX = vehicle.currentX - 20 + 0.5;
+            const targetWorldZ = vehicle.currentZ - 20 + 0.5;
+            
+            const dx = targetWorldX - vehicle.model.position.x;
+            const dz = targetWorldZ - vehicle.model.position.z;
+            const distance = Math.sqrt(dx * dx + dz * dz);
+            
+            if (distance < 0.05) {
+                // Reached target road segment, find next
+                let next;
+                try {
+                    next = findNextRoadSegment(gameState, vehicle.currentX, vehicle.currentZ, vehicle.direction);
+                } catch (error) {
+                    // If finding the next segment fails, remove the vehicle
+                    console.warn("Error finding next road segment:", error);
+                    scene.remove(vehicle.model);
+                    gameState.vehicles.splice(i, 1);
+                    continue;
+                }
+                
+                // Ensure next is valid
+                if (!next || typeof next.x !== 'number' || typeof next.z !== 'number') {
+                    // If next is invalid, remove the vehicle
+                    scene.remove(vehicle.model);
+                    gameState.vehicles.splice(i, 1);
+                    continue;
+                }
+                
+                if (next.x === vehicle.currentX && next.z === vehicle.currentZ) {
+                    // No valid road to move to, just remove the vehicle
+                    if (Math.random() < 0.1) {
+                        scene.remove(vehicle.model);
+                        gameState.vehicles.splice(i, 1);
+                        continue;
+                    }
+                }
+                
+                vehicle.currentX = next.x;
+                vehicle.currentZ = next.z;
+                vehicle.direction = next.direction;
+                
+                // Rotate vehicle based on direction
+                switch (vehicle.direction) {
+                    case 0: // right
+                        vehicle.model.rotation.y = Math.PI / 2;
+                        break;
+                    case 1: // down
+                        vehicle.model.rotation.y = 0;
+                        break;
+                    case 2: // left
+                        vehicle.model.rotation.y = -Math.PI / 2;
+                        break;
+                    case 3: // up
+                        vehicle.model.rotation.y = Math.PI;
+                        break;
+                    default:
+                        // Handle invalid direction
+                        vehicle.direction = Math.floor(Math.random() * 4);
+                        break;
+                }
+            } else {
+                // Check if speed is valid
+                if (typeof vehicle.speed !== 'number' || isNaN(vehicle.speed)) {
+                    vehicle.speed = 0.02;
+                }
+                
+                // Move towards target road segment
+                vehicle.model.position.x += (dx / distance) * vehicle.speed * delta * 60;
+                vehicle.model.position.z += (dz / distance) * vehicle.speed * delta * 60;
+            }
+        } catch (error) {
+            console.error("Error updating vehicle:", error);
+            // Try to safely remove the vehicle if there's an error
+            if (i < gameState.vehicles.length) {
+                try {
+                    const vehicle = gameState.vehicles[i];
+                    if (vehicle && vehicle.model) {
+                        scene.remove(vehicle.model);
+                    }
+                    gameState.vehicles.splice(i, 1);
+                } catch (e) {
+                    console.error("Error cleaning up vehicle:", e);
+                }
+            }
+        }
+    }
+}
+
+// Function to update ambulance
+function updateAmbulance(gameState, scene, delta) {
+    const ambulance = gameState.disease.ambulance;
+    
+    // Safety check
+    if (!ambulance || !ambulance.model) {
+        gameState.disease.ambulanceActive = false;
+        gameState.disease.ambulance = null;
+        return;
+    }
+    
+    // If ambulance doesn't have a destination yet, pick a random affected house
+    if (ambulance.destinationX === null || ambulance.destinationZ === null) {
+        if (gameState.disease.affectedHouses.length > 0 && !ambulance.isReturning) {
+            // Pick a random affected house to visit
+            const randomIndex = Math.floor(Math.random() * gameState.disease.affectedHouses.length);
+            const targetHouse = gameState.disease.affectedHouses[randomIndex];
+            
+            ambulance.destinationX = targetHouse.x;
+            ambulance.destinationZ = targetHouse.z;
+        } else if (ambulance.isReturning) {
+            // Return to hospital
+            ambulance.destinationX = ambulance.homeX;
+            ambulance.destinationZ = ambulance.homeZ;
+        } else {
+            // No affected houses, return to hospital
+            ambulance.isReturning = true;
+            ambulance.destinationX = ambulance.homeX;
+            ambulance.destinationZ = ambulance.homeZ;
+        }
+    }
+    
+    // Move ambulance along road network - consistent coordinate calculation
+    const targetWorldX = ambulance.currentX - 20 + 0.5;
+    const targetWorldZ = ambulance.currentZ - 20 + 0.5;
+    
+    const dx = targetWorldX - ambulance.model.position.x;
+    const dz = targetWorldZ - ambulance.model.position.z;
+    const distance = Math.sqrt(dx * dx + dz * dz);
+    
+    if (distance < 0.01) {
+        // Reached current waypoint
+        
+        // Check if we've reached our destination
+        if (ambulance.currentX === ambulance.destinationX && 
+            ambulance.currentZ === ambulance.destinationZ) {
+            
+            if (!ambulance.isReturning) {
+                // Reached the affected house, "treat" it
+                const houseIndex = gameState.disease.affectedHouses.findIndex(
+                    house => house.x === ambulance.currentX && house.z === ambulance.currentZ
+                );
+                
+                if (houseIndex >= 0) {
+                    gameState.disease.affectedHouses.splice(houseIndex, 1);
+                    
+                    // Restore some happiness
+                    gameState.happiness += 5;
+                    if (gameState.happiness > 100) gameState.happiness = 100;
+                }
+                
+                // Now head back to hospital
+                ambulance.isReturning = true;
+                ambulance.destinationX = ambulance.homeX;
+                ambulance.destinationZ = ambulance.homeZ;
+            } else {
+                // Returned to hospital, ambulance run complete
+                // Remove ambulance
+                scene.remove(ambulance.model);
+                
+                // Clear game state
+                gameState.disease.ambulanceActive = false;
+                gameState.disease.ambulance = null;
+                
+                // Disease severity reduced
+                gameState.disease.severity = Math.max(0, gameState.disease.severity - 2);
+                
+                // Check if disease is over
+                if (gameState.disease.severity === 0 || gameState.disease.affectedHouses.length === 0) {
+                    gameState.disease.active = false;
+                    gameState.disease.daysSinceOutbreak = 0;
+                }
+                
+                return;
+            }
+        } else {
+            // We need to find the next road segment to follow
+            const nextSegment = findNextRoadSegmentForAmbulance(gameState, ambulance.currentX, ambulance.currentZ, ambulance.direction);
+            
+            if (nextSegment) {
+                // Update current position and direction
+                ambulance.currentX = nextSegment.x;
+                ambulance.currentZ = nextSegment.z;
+                ambulance.direction = nextSegment.direction;
+                
+                // Update model rotation
+                switch (ambulance.direction) {
+                    case 0: // right
+                        ambulance.model.rotation.y = Math.PI / 2;
+                        break;
+                    case 1: // down
+                        ambulance.model.rotation.y = 0;
+                        break;
+                    case 2: // left
+                        ambulance.model.rotation.y = -Math.PI / 2;
+                        break;
+                    case 3: // up
+                        ambulance.model.rotation.y = Math.PI;
+                        break;
+                }
+            } else {
+                // No valid road segment found, try finding a new path
+                // For now, just remove the ambulance
+                scene.remove(ambulance.model);
+                gameState.disease.ambulanceActive = false;
+                gameState.disease.ambulance = null;
+                return;
+            }
+        }
+    } else {
+        // Move towards the target
+        const moveX = dx * ambulance.speed * delta * 60;
+        const moveZ = dz * ambulance.speed * delta * 60;
+        
+        ambulance.model.position.x += moveX;
+        ambulance.model.position.z += moveZ;
+        
+        // Flash emergency lights by toggling emissive intensity
+        if (ambulance.model.children) {
+            const blueLight = ambulance.model.children.find(child => 
+                child.material && child.material.emissive && 
+                child.material.emissive.r === 0 && child.material.emissive.b === 1);
+                
+            const redLight = ambulance.model.children.find(child => 
+                child.material && child.material.emissive &&
+                child.material.emissive.r === 1 && child.material.emissive.b === 0);
+                
+            if (blueLight && blueLight.material) {
+                blueLight.material.emissiveIntensity = Math.sin(Date.now() * 0.01) * 0.5 + 0.5;
+            }
+            
+            if (redLight && redLight.material) {
+                redLight.material.emissiveIntensity = Math.sin(Date.now() * 0.01 + Math.PI) * 0.5 + 0.5;
+            }
+        }
+    }
+}
+
+// Controlleer en initialiseer lastVehicleId als het niet bestaat
+function ensureVehicleIds(gameState) {
+    if (gameState.lastVehicleId === undefined) {
+        gameState.lastVehicleId = 0;
+    }
+}
+
+// Spawn vehicles on road segments
+function updateVehicleSpawning(gameState, scene) {
+    // Early exit if there are no roads
+    if (!gameState.roads || gameState.roads.length === 0) {
+        return;
+    }
+    
+    // Zorg dat lastVehicleId bestaat
+    ensureVehicleIds(gameState);
+    
+    // Get current vehicle count per house
+    const vehiclesPerHouse = countActiveVehiclesPerHouse(gameState);
+    
+    // First, remove excess vehicles (maar log hoeveel er worden verwijderd)
+    const initialVehicleCount = gameState.vehicles ? gameState.vehicles.length : 0;
+    removeExcessVehicles(gameState, scene, vehiclesPerHouse);
+    const afterRemovalCount = gameState.vehicles ? gameState.vehicles.length : 0;
+    
+    if (initialVehicleCount > 0 && afterRemovalCount === 0) {
+        console.warn(`Alle ${initialVehicleCount} voertuigen zijn verwijderd door removeExcessVehicles`);
+    }
+    
+    // Verhoogde spawn-kans als er geen voertuigen zijn
+    const spawnChance = gameState.vehicles.length === 0 ? 0.3 : 0.05;
+    
+    // Spawn vehicles on road segments occasionally, respecting the limit of 2 vehicles per house
+    if (Math.random() < spawnChance) {
+        // Find houses with fewer than 2 vehicles
+        const eligibleHouses = [];
+        for (const key in vehiclesPerHouse) {
+            if (vehiclesPerHouse[key] < 2) {
+                eligibleHouses.push(key);
+            }
+        }
+        
+        // Only spawn if there are houses with room for more cars
+        if (eligibleHouses.length > 0) {
+            const randomRoadIndex = Math.floor(Math.random() * gameState.roads.length);
+            const road = gameState.roads[randomRoadIndex];
+            
+            // Als er geen huizen binnen redelijke afstand zijn, spawn toch een auto
+            // om te voorkomen dat het systeem vastloopt
+            let shouldSpawnDefault = true;
+            
+            // Find closest house with fewer than 2 vehicles
+            let closestHouse = null;
+            let minDistance = Infinity;
+            
+            for (const houseKey of eligibleHouses) {
+                const [houseX, houseZ] = houseKey.split(',').map(Number);
+                const distance = Math.abs(houseX - road.gridX) + Math.abs(houseZ - road.gridZ);
+                
+                if (distance < minDistance) {
+                    minDistance = distance;
+                    closestHouse = houseKey;
+                    shouldSpawnDefault = false;
+                }
+            }
+            
+            // Spawn vehicle if we found a house with fewer than 2 vehicles
+            if (closestHouse || shouldSpawnDefault) {
+                const newVehicle = spawnVehicle(gameState, scene, road.gridX, road.gridZ);
+            }
+        }
+    }
+}
+
+// Function to remove excess vehicles (more than 2 per house)
+function removeExcessVehicles(gameState, scene, vehiclesPerHouse) {
+    // Safety check
+    if (!gameState.vehicles || !Array.isArray(gameState.vehicles)) {
+        return;
+    }
+    
+    // Als er geen voertuigen zijn, is er niets te doen
+    if (gameState.vehicles.length === 0) {
+        return;
+    }
+    
+    // First, create a map of vehicles per house
+    const vehiclesMap = {};
+    
+    // Group vehicles by home house key
+    for (let i = 0; i < gameState.vehicles.length; i++) {
+        const vehicle = gameState.vehicles[i];
+        
+        // Skip ambulances or invalid vehicles
+        if (!vehicle || vehicle.type === 'ambulance' || 
+            vehicle.homeX === undefined || vehicle.homeZ === undefined) {
+            continue;
+        }
+        
+        const houseKey = `${vehicle.homeX},${vehicle.homeZ}`;
+        
+        // Controleer of het huis bestaat
+        const [houseX, houseZ] = houseKey.split(',').map(Number);
+        const houseExists = gameState.grid[houseX] && gameState.grid[houseX][houseZ] && 
+                          gameState.grid[houseX][houseZ].userData && 
+                          (gameState.grid[houseX][houseZ].userData.type === 'house' || 
+                           gameState.grid[houseX][houseZ].userData.type === 'villa' ||
+                           gameState.grid[houseX][houseZ].userData.type === 'cottage');
+        
+        // Als het huis niet bestaat, herken deze auto's als "wezen" en verwijder ze niet allemaal
+        const mapKey = houseExists ? houseKey : 'orphaned_vehicles';
+        
+        if (!vehiclesMap[mapKey]) {
+            vehiclesMap[mapKey] = [];
+        }
+        
+        vehiclesMap[mapKey].push({
+            index: i,
+            vehicle: vehicle
+        });
+    }
+    
+    // Keep track of indices to remove, in descending order
+    const indicesToRemove = [];
+    
+    // Identify excess vehicles
+    for (const houseKey in vehiclesMap) {
+        const houseVehicles = vehiclesMap[houseKey];
+        
+        // Speciale behandeling voor wezen-auto's - verwijder ze geleidelijk
+        if (houseKey === 'orphaned_vehicles') {
+            // Houd maximaal 5 wezen-auto's aan, verwijder er maximaal 2 per frame
+            const excessCount = Math.min(
+                houseVehicles.length > 5 ? houseVehicles.length - 5 : 0,
+                2
+            );
+            
+            if (excessCount > 0) {
+                // Verwijder de verste wezen-auto's van het midden van de kaart
+                houseVehicles.sort((a, b) => {
+                    const distA = Math.abs(a.vehicle.currentX - 20) + Math.abs(a.vehicle.currentZ - 20);
+                    const distB = Math.abs(b.vehicle.currentX - 20) + Math.abs(b.vehicle.currentZ - 20);
+                    return distB - distA; // verste eerst verwijderen
+                });
+                
+                for (let i = 0; i < excessCount; i++) {
+                    indicesToRemove.push(houseVehicles[i].index);
+                }
+            }
+            continue;
+        }
+        
+        // If a house has more than 2 vehicles, remove the excess
+        if (houseVehicles.length > 2) {
+            // Sort vehicles by distance from home - keep the closest ones
+            houseVehicles.sort((a, b) => {
+                const distA = Math.abs(a.vehicle.currentX - a.vehicle.homeX) + 
+                             Math.abs(a.vehicle.currentZ - a.vehicle.homeZ);
+                             
+                const distB = Math.abs(b.vehicle.currentX - b.vehicle.homeX) + 
+                             Math.abs(b.vehicle.currentZ - b.vehicle.homeZ);
+                             
+                return distA - distB;
+            });
+            
+            // Keep the first 2 vehicles (closest to home), remove the rest
+            for (let i = 2; i < houseVehicles.length; i++) {
+                indicesToRemove.push(houseVehicles[i].index);
+            }
+        }
+    }
+    
+    // Remove excess vehicles in descending order (to avoid index shifting issues)
+    indicesToRemove.sort((a, b) => b - a);
+    
+    for (const index of indicesToRemove) {
+        if (index >= 0 && index < gameState.vehicles.length) {
+            const vehicle = gameState.vehicles[index];
+            if (vehicle && vehicle.model) {
+                scene.remove(vehicle.model);
+            }
+            gameState.vehicles.splice(index, 1);
+        }
+    }
+}
+
+// Spawn ambulance from hospital
+function spawnAmbulance(gameState, scene, hospitalX, hospitalZ) {
+    // Zorg dat lastVehicleId bestaat
+    ensureVehicleIds(gameState);
+    
+    // Find a road adjacent to the hospital
+    const directions = [
+        { dx: 1, dz: 0 },
+        { dx: -1, dz: 0 },
+        { dx: 0, dz: 1 },
+        { dx: 0, dz: -1 }
+    ];
+    
+    // Hospital is 4x4, check all sides
+    let startRoad = null;
+    let startDirection = 0;
+    
+    for (let dx = 0; dx < 4; dx++) {
+        for (let dz = 0; dz < 4; dz++) {
+            // Check each side of this hospital cell
+            for (let i = 0; i < directions.length; i++) {
+                const roadX = hospitalX + dx + directions[i].dx;
+                const roadZ = hospitalZ + dz + directions[i].dz;
+                
+                if (hasRoadAt(gameState, roadX, roadZ)) {
+                    startRoad = { x: roadX, z: roadZ };
+                    // Set direction opposite to the direction we found the road
+                    startDirection = (i + 2) % 4;
+                    break;
+                }
+            }
+            if (startRoad) break;
+        }
+        if (startRoad) break;
+    }
+    
+    // If no road found, can't spawn ambulance
+    if (!startRoad) {
+        console.warn("No road adjacent to hospital to spawn ambulance");
+        return null;
+    }
+    
+    const ambulance = createVehicleModel(null, 'ambulance');
+    const id = gameState.lastVehicleId++;
+    
+    // Position on the road
+    ambulance.position.set(startRoad.x - 20 + 0.5, 0.09, startRoad.z - 20 + 0.5);
+    
+    // Set initial rotation based on direction
+    switch (startDirection) {
+        case 0: // right
+            ambulance.rotation.y = Math.PI / 2; // 90 graden, z-as naar rechts
+            break;
+        case 1: // down
+            ambulance.rotation.y = 0; // 0 graden, z-as naar beneden (vooruit)
+            break;
+        case 2: // left
+            ambulance.rotation.y = -Math.PI / 2; // -90 graden, z-as naar links
+            break;
+        case 3: // up
+            ambulance.rotation.y = Math.PI; // 180 graden, z-as naar boven
+            break;
+    }
+    
+    // Store in state with special properties for ambulance
+    const ambulanceData = {
+        id: id,
+        model: ambulance,
+        currentX: startRoad.x,
+        currentZ: startRoad.z,
+        destinationX: null, // Will pick a random house as destination
+        destinationZ: null,
+        direction: startDirection,
+        speed: 0.04, // Faster than regular cars
+        type: 'ambulance',
+        isReturning: false, // Track if ambulance is on its way back to hospital
+        homeX: hospitalX,
+        homeZ: hospitalZ
+    };
+    
+    scene.add(ambulance);
+    
+    // Update game state
+    gameState.disease.ambulance = ambulanceData;
+    gameState.disease.ambulanceActive = true;
+    
+    return ambulanceData;
+}
+
+// Function to find the next road segment for ambulance
+function findNextRoadSegmentForAmbulance(gameState, currentX, currentZ, currentDirection) {
+    const possibleDirections = [];
+    
+    // Define direction vectors
+    const directions = [
+        { dx: 1, dz: 0, dir: 0 },  // right
+        { dx: 0, dz: 1, dir: 1 },  // down
+        { dx: -1, dz: 0, dir: 2 }, // left
+        { dx: 0, dz: -1, dir: 3 }  // up
+    ];
+    
+    // Check all four directions
+    for (const direction of directions) {
+        const newX = currentX + direction.dx;
+        const newZ = currentZ + direction.dz;
+        
+        // Skip the opposite direction to avoid U-turns
+        if (direction.dir === (currentDirection + 2) % 4) {
+            continue;
+        }
+        
+        // Check if there's a road at the new position
+        if (gameState.roads.some(road => road.x === newX && road.z === newZ)) {
+            // Add direction to possible directions
+            possibleDirections.push({
+                x: newX,
+                z: newZ,
+                direction: direction.dir,
+                // Prefer continuing in same direction (priority: 1)
+                // Other directions get lower priority (0)
+                priority: direction.dir === currentDirection ? 1 : 0
+            });
+        }
+    }
+    
+    // Sort by priority (higher first)
+    possibleDirections.sort((a, b) => b.priority - a.priority);
+    
+    // Return first available direction or null if no valid directions
+    return possibleDirections.length > 0 ? possibleDirections[0] : null;
+}
+
+export {
+    createVehicleModel,
+    spawnVehicle,
+    countActiveVehiclesPerHouse,
+    updateVehicles,
+    updateVehicleSpawning,
+    spawnAmbulance,
+    removeExcessVehicles,
+    ensureVehicleIds
+}; 

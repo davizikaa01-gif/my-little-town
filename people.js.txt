@@ -1,0 +1,308 @@
+import * as THREE from 'three';
+import { hasRoadAt, findRoadDestination } from './buildings';
+
+// Person model
+function createPersonModel() {
+    const person = new THREE.Group();
+    
+    // Body
+    const body = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.03, 0.07, 2, 8),
+        new THREE.MeshStandardMaterial({ color: 0x3f51b5 })
+    );
+    body.position.y = 0.05;
+    person.add(body);
+    
+    // Head
+    const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.03),
+        new THREE.MeshStandardMaterial({ color: 0xffe0bd })
+    );
+    head.position.y = 0.14;
+    person.add(head);
+    
+    person.scale.set(0.5, 0.5, 0.5);
+    return person;
+}
+
+// Spawn person at a house
+function spawnPerson(gameState, scene, gridX, gridZ) {
+    const person = createPersonModel();
+    const id = gameState.lastPersonId++;
+    
+    // Position slightly above the road - corrected for 40x40 grid
+    // The offset should be 20 to match the building placement logic
+    person.position.set(gridX - 20 + 0.5, 0.05, gridZ - 20 + 0.5);
+    
+    // Store in state
+    const personData = {
+        id: id,
+        model: person,
+        homeX: gridX,
+        homeZ: gridZ,
+        destinationX: null,
+        destinationZ: null,
+        onRoad: false,
+        speed: 0.01 + Math.random() * 0.01
+    };
+    
+    gameState.people.push(personData);
+    scene.add(person);
+    
+    return personData;
+}
+
+// Function to update people movement
+function updatePeople(gameState, scene, delta, onHappinessChanged) {
+    // Sanity check for the people array
+    if (!gameState.people || !Array.isArray(gameState.people)) {
+        console.warn("Invalid people array in gameState");
+        gameState.people = [];
+        return;
+    }
+    
+    for (let i = gameState.people.length - 1; i >= 0; i--) {
+        try {
+            // Skip if index is out of bounds
+            if (i >= gameState.people.length) {
+                continue;
+            }
+            
+            const person = gameState.people[i];
+            
+            // Repair person object if needed
+            if (!person) {
+                // Create a new person at a random house if possible
+                const anyHouse = findAnyHouseLocation(gameState);
+                if (anyHouse) {
+                    gameState.people[i] = createReplacementPerson(gameState, scene, anyHouse.x, anyHouse.z);
+                } else {
+                    // No houses available, remove this person slot
+                    gameState.people.splice(i, 1);
+                }
+                continue;
+            }
+            
+            // Repair missing model
+            if (!person.model) {
+                person.model = createPersonModel();
+                if (typeof person.homeX === 'number' && typeof person.homeZ === 'number') {
+                    person.model.position.set(person.homeX - 20 + 0.5, 0.05, person.homeZ - 20 + 0.5);
+                } else {
+                    // Try to assign to a random house
+                    const anyHouse = findAnyHouseLocation(gameState);
+                    if (anyHouse) {
+                        person.homeX = anyHouse.x;
+                        person.homeZ = anyHouse.z;
+                        person.model.position.set(anyHouse.x - 20 + 0.5, 0.05, anyHouse.z - 20 + 0.5);
+                    } else {
+                        // No houses, position at center
+                        person.homeX = 20;
+                        person.homeZ = 20;
+                        person.model.position.set(0.5, 0.05, 0.5);
+                    }
+                }
+                scene.add(person.model);
+            }
+            
+            // Repair missing position object
+            if (!person.model.position) {
+                console.warn("Repairing person model with missing position");
+                // Create a new model to replace the broken one
+                scene.remove(person.model);
+                person.model = createPersonModel();
+                if (typeof person.homeX === 'number' && typeof person.homeZ === 'number') {
+                    person.model.position.set(person.homeX - 20 + 0.5, 0.05, person.homeZ - 20 + 0.5);
+                } else {
+                    person.model.position.set(0.5, 0.05, 0.5);
+                }
+                scene.add(person.model);
+            }
+            
+            // Ensure numeric properties have valid values
+            if (typeof person.homeX !== 'number' || isNaN(person.homeX)) {
+                person.homeX = 20;
+            }
+            if (typeof person.homeZ !== 'number' || isNaN(person.homeZ)) {
+                person.homeZ = 20;
+            }
+            if (typeof person.speed !== 'number' || isNaN(person.speed)) {
+                person.speed = 0.01 + Math.random() * 0.01;
+            }
+            
+            // Reset NaN positions if needed
+            if (isNaN(person.model.position.x) || isNaN(person.model.position.y) || isNaN(person.model.position.z)) {
+                person.model.position.set(person.homeX - 20 + 0.5, 0.05, person.homeZ - 20 + 0.5);
+            }
+            
+            // If person has no destination, find one
+            if (person.destinationX === null || person.destinationZ === null) {
+                const destination = findRoadDestination(gameState);
+                if (destination) {
+                    person.destinationX = destination.x;
+                    person.destinationZ = destination.z;
+                    person.onRoad = true;
+                    
+                    // Find the closest road to home
+                    let closestRoad = null;
+                    let minDist = Infinity;
+                    
+                    for (let dx = -1; dx <= 1; dx++) {
+                        for (let dz = -1; dz <= 1; dz++) {
+                            if (dx === 0 && dz === 0) continue;
+                            
+                            const roadX = person.homeX + dx;
+                            const roadZ = person.homeZ + dz;
+                            
+                            if (hasRoadAt(gameState, roadX, roadZ)) {
+                                const dist = Math.abs(dx) + Math.abs(dz);
+                                if (dist < minDist) {
+                                    minDist = dist;
+                                    closestRoad = { x: roadX, z: roadZ };
+                                }
+                            }
+                        }
+                    }
+                    
+                    if (closestRoad) {
+                        // Move person to the road - using consistent coordinate calculation
+                        const worldX = closestRoad.x - 20 + 0.5;
+                        const worldZ = closestRoad.z - 20 + 0.5;
+                        person.model.position.set(worldX, 0.05, worldZ);
+                    }
+                }
+            }
+            
+            // Move person toward destination
+            if (person.onRoad && 
+                typeof person.destinationX === 'number' && 
+                typeof person.destinationZ === 'number') {
+                
+                // Consistent coordinate calculation
+                const destWorldX = person.destinationX - 20 + 0.5;
+                const destWorldZ = person.destinationZ - 20 + 0.5;
+                
+                const dx = destWorldX - person.model.position.x;
+                const dz = destWorldZ - person.model.position.z;
+                const distance = Math.sqrt(dx * dx + dz * dz);
+                
+                if (distance > 0.1) {
+                    // Move towards destination
+                    person.model.position.x += (dx / distance) * person.speed * delta * 60;
+                    person.model.position.z += (dz / distance) * person.speed * delta * 60;
+                    
+                    // Rotate person to face movement direction
+                    person.model.rotation.y = Math.atan2(dx, dz);
+                } else {
+                    // Reached destination, go back home
+                    person.destinationX = person.homeX;
+                    person.destinationZ = person.homeZ;
+                    
+                    // Increase happiness because person could visit a facility
+                    gameState.happiness += 2;
+                    if (gameState.happiness > 100) gameState.happiness = 100;
+                    
+                    // Call the callback if provided
+                    if (onHappinessChanged) {
+                        onHappinessChanged();
+                    }
+                }
+            }
+        } catch (error) {
+            console.error("Error updating person:", error);
+            
+            // Try to repair the person instead of removing
+            try {
+                const person = gameState.people[i];
+                // If person exists, try to repair it
+                if (person) {
+                    // Repair the model if it exists
+                    if (person.model) {
+                        scene.remove(person.model);
+                    }
+                    
+                    // Create a new model
+                    person.model = createPersonModel();
+                    
+                    // Set position to home or default - using consistent coordinates
+                    if (typeof person.homeX === 'number' && typeof person.homeZ === 'number') {
+                        person.model.position.set(person.homeX - 20 + 0.5, 0.05, person.homeZ - 20 + 0.5);
+                    } else {
+                        // Find any house
+                        const anyHouse = findAnyHouseLocation(gameState);
+                        if (anyHouse) {
+                            person.homeX = anyHouse.x;
+                            person.homeZ = anyHouse.z;
+                            person.model.position.set(anyHouse.x - 20 + 0.5, 0.05, anyHouse.z - 20 + 0.5);
+                        } else {
+                            // Use defaults
+                            person.homeX = 20;
+                            person.homeZ = 20;
+                            person.model.position.set(0.5, 0.05, 0.5);
+                        }
+                    }
+                    
+                    // Reset other properties
+                    person.destinationX = null;
+                    person.destinationZ = null;
+                    person.onRoad = false;
+                    person.speed = 0.01 + Math.random() * 0.01;
+                    
+                    // Add to scene
+                    scene.add(person.model);
+                } else {
+                    // If person doesn't exist, remove the slot
+                    gameState.people.splice(i, 1);
+                }
+            } catch (e) {
+                console.error("Failed to repair person, removing:", e);
+                if (i < gameState.people.length) {
+                    gameState.people.splice(i, 1);
+                }
+            }
+        }
+    }
+}
+
+// Helper function to find any house in the game
+function findAnyHouseLocation(gameState) {
+    for (let x = 0; x < gameState.gridSize; x++) {
+        for (let z = 0; z < gameState.gridSize; z++) {
+            const cell = gameState.grid[x][z];
+            if (cell && cell.userData && cell.userData.type === 'house') {
+                return { x, z };
+            }
+        }
+    }
+    return null;
+}
+
+// Helper function to create a replacement person
+function createReplacementPerson(gameState, scene, x, z) {
+    const person = createPersonModel();
+    const id = gameState.lastPersonId++;
+    
+    // Position slightly above the road - corrected for 40x40 grid
+    person.position.set(x - 20 + 0.5, 0.05, z - 20 + 0.5);
+    
+    // Create data
+    const personData = {
+        id: id,
+        model: person,
+        homeX: x,
+        homeZ: z,
+        destinationX: null,
+        destinationZ: null,
+        onRoad: false,
+        speed: 0.01 + Math.random() * 0.01
+    };
+    
+    scene.add(person);
+    return personData;
+}
+
+export {
+    createPersonModel,
+    spawnPerson,
+    updatePeople
+}; 

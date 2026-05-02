@@ -1,0 +1,989 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import './styles.css';
+import { 
+    gameState,
+    initializeAirTraffic,
+    initializeWeather,
+    updateGame,
+    updateWeather
+} from './game';
+import {
+    buildingModels,
+    getBuildingData,
+    getBuildingName,
+    hasRoadAt,
+    findRoadDestination,
+    findNextRoadSegment,
+    houseHasRoadConnection
+} from './buildings';
+import {
+    spawnVehicle,
+    countActiveVehiclesPerHouse,
+    updateVehicles as updateVehiclesInGame,
+    updateVehicleSpawning,
+    createVehicleModel,
+    spawnAmbulance
+} from './vehicles';
+import {
+    spawnPerson,
+    updatePeople as updatePeopleMovement,
+    createPersonModel
+} from './people';
+import {
+    showMessage,
+    updateUI,
+    updateHappinessBar,
+    updateDayTimer,
+    setupBuildingButtons,
+    setupResetButton,
+    setupObjectSelection,
+    showActionToolbar,
+    hideActionToolbar,
+    setSelectionEffectHandlers,
+    setupInstructionsToggle,
+    setupBuildingTabs
+} from './ui.js';
+import {
+    initializeSaveSystem
+} from './saveSystem';
+import {
+    createRoadElement
+} from './buildings';
+import languageManager from './languageManager';
+import BuildingInfoOverlay from './buildingInfoOverlay';
+
+// Initialize clock for animation timing
+const clock = new THREE.Clock();
+
+// Initialize game timers and constants
+let lastTime = 0;
+let dayTimer = 0;
+const DAY_DURATION = 12; // seconds per day (versneld van 20 naar 12 seconden)
+let roadUpdateTimer = 0;
+const ROAD_UPDATE_INTERVAL = 2; // seconds between road network updates
+
+// Initialize Three.js variables
+let scene, camera, renderer, controls, ground;
+let selectionHighlight = null;
+let buildingInfoOverlay;
+
+// Initialize selection material
+const selectionMaterial = new THREE.MeshBasicMaterial({
+    color: 0x2196F3,
+    transparent: true,
+    opacity: 0.3,
+    side: THREE.DoubleSide
+});
+
+// Initialize hover system
+const hoverMaterial = new THREE.MeshBasicMaterial({
+    color: 0x88AAFF,
+    transparent: true,
+    opacity: 0.5,
+    side: THREE.DoubleSide
+});
+
+// Create a single cell hover indicator
+const createHoverCell = () => {
+    const geometry = new THREE.PlaneGeometry(0.98, 0.98);
+    return new THREE.Mesh(geometry, hoverMaterial);
+};
+
+// Create a 6x6 group of hover cells for larger buildings (36 cells total)
+const hoverCells = [];
+
+// Initialize raycaster and mouse
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+
+// Wacht tot de DOM geladen is voordat we de game initialiseren
+document.addEventListener('DOMContentLoaded', async () => {
+    try {
+        // Initialize language manager first
+        console.log('Starting language manager initialization...');
+        await languageManager.init();
+        
+        // Setup language buttons
+        setupLanguageButtons();
+        
+        // Initialize Three.js
+        console.log('Initializing Three.js...');
+        scene = new THREE.Scene();
+        camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 1000);
+        renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setClearColor(0x87CEEB);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        document.getElementById('container').appendChild(renderer.domElement);
+
+        // Set initial camera position
+        camera.position.set(30, 30, 30);
+        camera.lookAt(0, 0, 0);
+
+        // Add camera controls
+        controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.25;
+        controls.screenSpacePanning = false;
+        controls.maxPolarAngle = Math.PI / 2;
+        controls.minDistance = 5;
+        controls.maxDistance = 100;
+        controls.target.set(0, 0, 0);
+
+        // Add ambient light
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+
+        // Add directional light (sun)
+        const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        directionalLight.position.set(10, 15, 7);
+        directionalLight.castShadow = true;
+        directionalLight.shadow.mapSize.width = 1024;
+        directionalLight.shadow.mapSize.height = 1024;
+        directionalLight.shadow.camera.near = 0.5;
+        directionalLight.shadow.camera.far = 50;
+        directionalLight.shadow.camera.left = -20;
+        directionalLight.shadow.camera.right = 20;
+        directionalLight.shadow.camera.top = 20;
+        directionalLight.shadow.camera.bottom = -20;
+        scene.add(directionalLight);
+
+        // Create ground plane
+        const groundGeometry = new THREE.PlaneGeometry(40, 40);
+        const groundMaterial = new THREE.MeshStandardMaterial({ color: 0xE8FFEC });
+        ground = new THREE.Mesh(groundGeometry, groundMaterial);
+        ground.rotation.x = -Math.PI / 2;
+        ground.position.y = -0.1;
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        // Create grid for placing buildings
+        const gridHelper = new THREE.GridHelper(40, 40);
+        scene.add(gridHelper);
+
+        // Initialize hover cells
+        for (let i = 0; i < 36; i++) {
+            const cell = createHoverCell();
+            cell.rotation.x = -Math.PI / 2;
+            cell.position.y = 0.02;
+            cell.visible = false;
+            scene.add(cell);
+            hoverCells.push(cell);
+        }
+
+        // Update gameState.gridSize to 40 to cover the full visible grid
+        gameState.gridSize = 40;
+
+        // Initialize grid array for tracking building placements
+        for (let i = 0; i < gameState.gridSize; i++) {
+            gameState.grid[i] = [];
+            for (let j = 0; j < gameState.gridSize; j++) {
+                gameState.grid[i][j] = null;
+            }
+        }
+
+        // Initialize game systems
+        initializeAirTraffic(scene);
+        initializeWeather(scene);
+
+        // Make important functions globally available for the save system
+        window.gameState = gameState;
+        window.scene = scene;
+        window.updateUI = updateUI;
+        window.buildingModels = buildingModels;
+        window.createVehicleModel = createVehicleModel;
+        window.createPersonModel = createPersonModel;
+        window.hideActionToolbar = hideActionToolbar;
+        window.removeSelectionEffect = removeSelectionEffect;
+        window.createRoadElement = createRoadElement;
+        window.getBuildingData = getBuildingData;
+
+        // Initialize save system
+        initializeSaveSystem(showMessage);
+
+        // Initialize building info overlay
+        buildingInfoOverlay = new BuildingInfoOverlay();
+
+        // Set up UI event listeners
+        setupBuildingButtons(gameState, showMessage);
+        setupResetButton(gameState, scene, showMessage, resetGame);
+        setupBuildingTabs();
+        setupInstructionsToggle();
+
+        // Setup direct object selection and action toolbar
+        setupObjectSelection(gameState, removeBuilding, showMessage);
+
+        // Register the selection effect handlers with the UI module
+        setSelectionEffectHandlers({
+            remove: removeSelectionEffect,
+            update: updateSelectionHighlight
+        });
+
+        // Set up event listeners
+        setupEventListeners();
+
+        // Initialize UI and start animation
+        updateUI(gameState);
+        updateDayTimer(0);
+        setupInstructionsToggle();
+        setupBuildingTabs();
+
+        // Start the animation loop
+        animate();
+
+    } catch (error) {
+        console.error('Error initializing game:', error);
+    }
+});
+
+// Setup language buttons
+function setupLanguageButtons() {
+    console.log('Setting up language buttons...');
+    const languageButtons = document.querySelectorAll('.language-btn');
+    
+    languageButtons.forEach(btn => {
+        const lang = btn.getAttribute('data-lang');
+        console.log('Setting up button for language:', lang);
+        
+        btn.addEventListener('click', async () => {
+            console.log('Language button clicked:', lang);
+            await languageManager.switchLanguage(lang);
+            
+            // Update active state
+            languageButtons.forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            
+            // Update UI with new language
+            updateUI(gameState);
+        });
+    });
+    
+    // Set initial active state
+    const currentLang = languageManager.getCurrentLanguage();
+    console.log('Setting initial active state for language:', currentLang);
+    languageButtons.forEach(btn => {
+        if (btn.getAttribute('data-lang') === currentLang) {
+            btn.classList.add('active');
+        }
+    });
+}
+
+// Visual effect for selected building
+function addSelectionEffect(building) {
+    try {
+        // Remove previous selection highlight if it exists
+        if (selectionHighlight) {
+            scene.remove(selectionHighlight);
+            selectionHighlight = null;
+        }
+        
+        if (building && building.position) {
+            // Create a slightly larger bounding box around the selected building
+            const boundingBox = new THREE.Box3().setFromObject(building);
+            const size = new THREE.Vector3();
+            boundingBox.getSize(size);
+            
+            // Safety check for valid size
+            if (size.x <= 0 || size.y <= 0 || size.z <= 0) {
+                console.warn("Invalid building size for selection highlight, using default", size);
+                size.set(1, 1, 1); // Default size if boundingBox is invalid
+            }
+            
+            const highlightGeometry = new THREE.BoxGeometry(
+                size.x + 0.2, 
+                size.y + 0.2, 
+                size.z + 0.2
+            );
+            
+            selectionHighlight = new THREE.Mesh(highlightGeometry, selectionMaterial);
+            
+            // Position the highlight at the building's position
+            selectionHighlight.position.copy(building.position);
+            selectionHighlight.position.y = size.y / 2;
+            
+            // Match the building's rotation if it exists
+            if (building.rotation) {
+                selectionHighlight.rotation.copy(building.rotation);
+            }
+            
+            scene.add(selectionHighlight);
+        }
+        
+        // Show rotate controls
+        const rotateControls = document.getElementById('rotate-controls');
+        if (rotateControls) {
+            rotateControls.classList.remove('hidden');
+        }
+    } catch (error) {
+        console.error("Error in addSelectionEffect:", error);
+        removeSelectionEffect(); // Clean up any partial highlight
+    }
+}
+
+// Update the selection highlight to match the building's properties
+function updateSelectionHighlight(building) {
+    try {
+        if (selectionHighlight && building && building.rotation) {
+            // Update the rotation to match the building's rotation
+            selectionHighlight.rotation.copy(building.rotation);
+        }
+    } catch (error) {
+        console.error("Error in updateSelectionHighlight:", error);
+    }
+}
+
+// Remove selection effect
+function removeSelectionEffect() {
+    try {
+        if (selectionHighlight) {
+            scene.remove(selectionHighlight);
+            selectionHighlight = null;
+        }
+        
+        // Hide rotate controls
+        const rotateControls = document.getElementById('rotate-controls');
+        if (rotateControls) {
+            rotateControls.classList.add('hidden');
+        }
+    } catch (error) {
+        console.error("Error in removeSelectionEffect:", error);
+        // Even if there's an error, ensure we nullify the selection highlight
+        selectionHighlight = null;
+    }
+}
+
+// Function to reset the game
+function resetGame(gameState, scene) {
+    // Remove all buildings from scene
+    gameState.buildings.forEach(building => {
+        scene.remove(building);
+    });
+    
+    // Remove all people from scene
+    gameState.people.forEach(person => {
+        scene.remove(person.model);
+    });
+    
+    // Remove all vehicles from scene
+    gameState.vehicles.forEach(vehicle => {
+        scene.remove(vehicle.model);
+    });
+    
+    // Reset game state
+    gameState.money = 100;
+    gameState.population = 0;
+    gameState.happiness = 100;
+    gameState.day = 1;
+    gameState.selectedBuilding = null;
+    gameState.selectedObject = null; // Reset selected object
+    gameState.buildings = [];
+    gameState.roads = [];
+    gameState.people = [];
+    gameState.vehicles = [];
+    gameState.lastPersonId = 0;
+    gameState.lastVehicleId = 0;
+    
+    // Reset grid
+    for (let i = 0; i < gameState.gridSize; i++) {
+        for (let j = 0; j < gameState.gridSize; j++) {
+            gameState.grid[i][j] = null;
+        }
+    }
+    
+    // Reset day timer display
+    updateDayTimer(0);
+    
+    // Clear selection highlight
+    removeSelectionEffect();
+    
+    // Hide action toolbar
+    hideActionToolbar();
+    
+    // Hide building info overlay
+    buildingInfoOverlay.hide();
+    
+    updateUI(gameState);
+    showMessage(languageManager.translate('messages.gameReset'));
+}
+
+// Function to update road networks
+function updateRoadNetwork() {
+    // Find all houses that don't have people yet but have road connections
+    for (let x = 0; x < gameState.gridSize; x++) {
+        for (let z = 0; z < gameState.gridSize; z++) {
+            const cell = gameState.grid[x][z];
+            if (cell && cell.userData && cell.userData.type === 'house') {
+                // Check if this house has people already
+                const hasPerson = gameState.people.some(person => 
+                    person.homeX === x && person.homeZ === z
+                );
+                
+                // If no person and has road connection, spawn a person
+                if (!hasPerson && houseHasRoadConnection(gameState, x, z)) {
+                    if (Math.random() < 0.5) { // 50% chance to spawn a person
+                        spawnPerson(gameState, scene, x, z);
+                    }
+                }
+            }
+        }
+    }
+    
+    // Spawn vehicles on road segments
+    updateVehicleSpawning(gameState, scene);
+}
+
+// Function to update people movement
+function updatePeople(delta) {
+    updatePeopleMovement(gameState, scene, delta, function() {
+        updateUI(gameState);
+    });
+}
+
+// Function to update vehicle movement
+function updateVehicles(delta) {
+    updateVehiclesInGame(gameState, scene, delta);
+}
+
+// Function to place building on grid
+function placeBuilding(x, z, type) {
+    // Calculate grid coordinates that map the full 40x40 grid (-20 to +20 in world coordinates)
+    // to 0-39 in grid coordinates
+    const gridX = Math.floor(x + 20);
+    const gridZ = Math.floor(z + 20);
+    
+    // Get building data including size
+    const buildingData = getBuildingData(type);
+    const gridWidth = buildingData.gridSize ? buildingData.gridSize.width : 1;
+    const gridDepth = buildingData.gridSize ? buildingData.gridSize.depth : 1;
+    
+    // Check if all required grid positions are valid and empty
+    let canPlace = true;
+    
+    // Check all cells that would be occupied by this building
+    for (let dx = 0; dx < gridWidth; dx++) {
+        for (let dz = 0; dz < gridDepth; dz++) {
+            const checkX = gridX + dx;
+            const checkZ = gridZ + dz;
+            
+            if (checkX >= gameState.gridSize || checkZ >= gameState.gridSize || 
+                checkX < 0 || checkZ < 0 || 
+                gameState.grid[checkX][checkZ] !== null) {
+                canPlace = false;
+                break;
+            }
+        }
+        if (!canPlace) break;
+    }
+    
+    if (canPlace) {
+        // Create building
+        let buildingModel;
+        if (type === 'road') {
+            // Use the new createRoadElement function that determines the appropriate road type
+            buildingModel = createRoadElement(gameState, gridX, gridZ);
+        } else {
+            buildingModel = buildingModels[type]();
+        }
+        
+        // For multi-cell buildings, adjust position to center between grid cells
+        let posX = gridX - 20 + 0.5;
+        let posZ = gridZ - 20 + 0.5;
+        
+        // Adjust position for multi-cell buildings to center them
+        if (gridWidth > 1 || gridDepth > 1) {
+            // Calculate the exact center position between the grid cells
+            // For a 2x2 building, this should be at the corner where the 4 cells meet
+            posX = gridX - 20 + (gridWidth / 2);
+            posZ = gridZ - 20 + (gridDepth / 2);
+        }
+        
+        // Position the building in world coordinates
+        buildingModel.position.set(posX, 0, posZ);
+        buildingModel.userData = {
+            type: type,
+            gridX: gridX,
+            gridZ: gridZ,
+            income: buildingData.income || 0,
+            population: buildingData.population || 0,
+            happiness: buildingData.happiness || 0,
+            connectsRoads: buildingData.connectsRoads || false
+        };
+        
+        // Add to scene and update grid
+        scene.add(buildingModel);
+        
+        // Mark all occupied cells in the grid
+        for (let dx = 0; dx < gridWidth; dx++) {
+            for (let dz = 0; dz < gridDepth; dz++) {
+                const cellX = gridX + dx;
+                const cellZ = gridZ + dz;
+                
+                gameState.grid[cellX][cellZ] = buildingModel;
+            }
+        }
+        
+        gameState.buildings.push(buildingModel);
+        
+        // If it's a road, add to roads array
+        if (type === 'road') {
+            gameState.roads.push({
+                model: buildingModel,
+                gridX: gridX,
+                gridZ: gridZ
+            });
+            
+            // Update adjacent road segments to ensure they have the correct type
+            updateAdjacentRoads(gameState, scene, gridX, gridZ);
+        }
+        
+        // Check if player has enough money before placing building
+        if (gameState.money < buildingData.cost) {
+            // Remove building from scene and grid
+            scene.remove(buildingModel);
+            for (let dx = 0; dx < gridWidth; dx++) {
+                for (let dz = 0; dz < gridDepth; dz++) {
+                    const cellX = gridX + dx;
+                    const cellZ = gridZ + dz;
+                    gameState.grid[cellX][cellZ] = null;
+                }
+            }
+            gameState.buildings.pop();
+            if (type === 'road') {
+                gameState.roads.pop();
+            }
+            showMessage(languageManager.translate('messages.notEnoughMoney', { amount: buildingData.cost }));
+            return false;
+        }
+        
+        // Apply building effects
+        gameState.money -= buildingData.cost;
+        
+        if (buildingData.population) {
+            gameState.population += buildingData.population;
+        }
+        
+        if (buildingData.happiness) {
+            gameState.happiness += buildingData.happiness;
+            if (gameState.happiness > 100) gameState.happiness = 100;
+        }
+        
+        updateUI(gameState);
+        showMessage(languageManager.translate('messages.buildingPlaced', { building: getBuildingName(type) }));
+        
+        return true;
+    }
+    
+    return false;
+}
+
+// Update adjacent road segments when a new road is placed
+function updateAdjacentRoads(gameState, scene, gridX, gridZ) {
+    // Check the four adjacent cells
+    const adjacentCells = [
+        { x: gridX, z: gridZ - 1 },  // North
+        { x: gridX + 1, z: gridZ },  // East
+        { x: gridX, z: gridZ + 1 },  // South
+        { x: gridX - 1, z: gridZ }   // West
+    ];
+    
+    // For each adjacent cell, check if it's a road and update it
+    for (const cell of adjacentCells) {
+        if (hasRoadAt(gameState, cell.x, cell.z)) {
+            // Get the current road object from the grid
+            const existingRoad = gameState.grid[cell.x][cell.z];
+            
+            // Remove the existing road from the scene
+            scene.remove(existingRoad);
+            
+            // Create a new road with the correct type and rotation
+            const newRoad = createRoadElement(gameState, cell.x, cell.z);
+            newRoad.position.set(cell.x - 20 + 0.5, 0, cell.z - 20 + 0.5);
+            
+            // Update userData to match the original road
+            newRoad.userData = existingRoad.userData;
+            
+            // Add the new road to the scene
+            scene.add(newRoad);
+            
+            // Update the grid and buildings array with the new road
+            gameState.grid[cell.x][cell.z] = newRoad;
+            
+            // Update the roads array
+            const roadIndex = gameState.roads.findIndex(road => 
+                road.gridX === cell.x && road.gridZ === cell.z);
+            
+            if (roadIndex !== -1) {
+                gameState.roads[roadIndex].model = newRoad;
+            }
+            
+            // Update buildings array
+            const buildingIndex = gameState.buildings.indexOf(existingRoad);
+            if (buildingIndex !== -1) {
+                gameState.buildings[buildingIndex] = newRoad;
+            } else {
+                // If not found, add to buildings array
+                gameState.buildings.push(newRoad);
+            }
+        }
+    }
+}
+
+// Setup event listeners
+function setupEventListeners() {
+    // Window resize handler
+    window.addEventListener('resize', function() {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Mouse move handler for hover indicator
+    renderer.domElement.addEventListener('mousemove', handleMouseMove);
+
+    // Mouse out handler
+    renderer.domElement.addEventListener('mouseout', function() {
+        hoverCells.forEach(cell => cell.visible = false);
+    });
+
+    // Click handler
+    renderer.domElement.addEventListener('click', handleClick);
+}
+
+// Mouse move handler
+function handleMouseMove(event) {
+    // Update mouse position
+    mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+    mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+    
+    raycaster.setFromCamera(mouse, camera);
+    
+    // Hide all hover cells initially
+    hoverCells.forEach(cell => cell.visible = false);
+    
+    const intersects = raycaster.intersectObject(ground);
+    
+    if (intersects.length > 0) {
+        const point = intersects[0].point;
+        
+        // Calculate grid position
+        const gridX = Math.floor(point.x + 20);
+        const gridZ = Math.floor(point.z + 20);
+        
+        // Get building size if a building is selected
+        let gridWidth = 1;
+        let gridDepth = 1;
+        let canPlace = true;
+        
+        if (gameState.selectedBuilding) {
+            const buildingData = getBuildingData(gameState.selectedBuilding);
+            gridWidth = buildingData.gridSize ? buildingData.gridSize.width : 1;
+            gridDepth = buildingData.gridSize ? buildingData.gridSize.depth : 1;
+            
+            // Check if all cells required are available
+            for (let dx = 0; dx < gridWidth; dx++) {
+                for (let dz = 0; dz < gridDepth; dz++) {
+                    const checkX = gridX + dx;
+                    const checkZ = gridZ + dz;
+                    
+                    if (checkX >= gameState.gridSize || checkZ >= gameState.gridSize || 
+                        checkX < 0 || checkZ < 0 || 
+                        gameState.grid[checkX][checkZ] !== null) {
+                        canPlace = false;
+                        break;
+                    }
+                }
+                if (!canPlace) break;
+            }
+        }
+        
+        // Check if we're within the grid
+        if (gridX >= 0 && gridX < gameState.gridSize && 
+            gridZ >= 0 && gridZ < gameState.gridSize) {
+            
+            // Set color based on placement possibility
+            const color = gameState.selectedBuilding ? 
+                (canPlace ? 0x88AAFF : 0xFF8888) : 
+                (gameState.grid[gridX][gridZ] === null ? 0xCCCCCC : 0xFF8888);
+            
+            // Update material color for all cells
+            hoverMaterial.color.set(color);
+            
+            // Show hover indicators for each cell the building would occupy
+            let cellIndex = 0;
+            for (let dx = 0; dx < gridWidth && cellIndex < hoverCells.length; dx++) {
+                for (let dz = 0; dz < gridDepth && cellIndex < hoverCells.length; dz++) {
+                    const cellX = gridX + dx;
+                    const cellZ = gridZ + dz;
+                    
+                    // Check if this cell is within grid bounds
+                    if (cellX >= 0 && cellX < gameState.gridSize && 
+                        cellZ >= 0 && cellZ < gameState.gridSize) {
+                        
+                        // Position this hover cell precisely at the grid cell
+                        const cell = hoverCells[cellIndex];
+                        if (cell) {
+                            cell.position.x = cellX - 20 + 0.5; // Center in the grid cell
+                            cell.position.z = cellZ - 20 + 0.5;
+                            cell.visible = true;
+                            cellIndex++;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Click handler
+function handleClick(event) {
+    // Negeer de klik als we aan het draaien/pannen zijn (OrbitControls)
+    if (controls.enableRotate && event.buttons !== 0) return;
+    
+    mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+    mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+    
+    raycaster.setFromCamera(mouse, camera);
+    
+    if (gameState.selectedBuilding) { // Building placement mode
+        // In bouw-modus, plaats een gebouw op de grond
+        const intersects = raycaster.intersectObject(ground);
+        
+        if (intersects.length > 0) {
+            const point = intersects[0].point;
+            const success = placeBuilding(point.x, point.z, gameState.selectedBuilding);
+            
+            if (!success) {
+                const buildingData = getBuildingData(gameState.selectedBuilding);
+                if (gameState.money < buildingData.cost) {
+                    showMessage(languageManager.translate('messages.notEnoughMoney', { amount: buildingData.cost }));
+                } else {
+                    showMessage(languageManager.translate('messages.cantBuildHere'));
+                }
+            }
+        }
+    } else {
+        // Direct selection mode - check if clicked on a building
+        const validBuildings = gameState.buildings.filter(building => 
+            building && building.userData && building.userData.type !== undefined);
+        
+        if (validBuildings.length > 0) {
+            const intersects = raycaster.intersectObjects(validBuildings, true);
+            
+            if (intersects.length > 0) {
+                // Find the parent building for the clicked object
+                let clickedObject = intersects[0].object;
+                let clickedBuilding = null;
+                
+                // Try to find the parent building in our buildings array
+                while (clickedObject) {
+                    if (gameState.buildings.includes(clickedObject)) {
+                        clickedBuilding = clickedObject;
+                        break;
+                    }
+                    clickedObject = clickedObject.parent;
+                    if (!clickedObject || clickedObject === scene) break;
+                }
+                
+                if (clickedBuilding) {
+                    // Hide previous selection if exists
+                    if (gameState.selectedObject) {
+                        removeSelectionEffect();
+                        buildingInfoOverlay.hide();
+                    }
+                    
+                    // Set as selected building
+                    gameState.selectedObject = clickedBuilding;
+                    
+                    // Add visual effect to show selection
+                    addSelectionEffect(clickedBuilding);
+                    
+                    // Show building info overlay
+                    buildingInfoOverlay.show(clickedBuilding);
+                    
+                    // Show action toolbar
+                    showActionToolbar();
+                    
+                    showMessage(languageManager.translate('messages.buildingSelected', { building: getBuildingName(clickedBuilding.userData.type) }));
+                    return;
+                }
+            }
+        }
+        
+        // If we got here, we didn't click on anything - deselect
+        if (gameState.selectedObject) {
+            gameState.selectedObject = null;
+            removeSelectionEffect();
+            buildingInfoOverlay.hide();
+            hideActionToolbar();
+        }
+    }
+}
+
+// Function to advance the game by one day
+function advanceDay() {
+    // Increment the day counter
+    gameState.day++;
+
+    // Process daily income from buildings
+    gameState.buildings.forEach(building => {
+        if (building && building.userData) {
+            const buildingData = getBuildingData(building.userData.type);
+            if (buildingData.income) {
+                gameState.money += buildingData.income;
+            }
+        }
+    });
+
+    // Update happiness based on various factors
+    updateHappiness();
+
+    // Update UI to reflect changes
+    updateUI(gameState);
+}
+
+// Function to update happiness
+function updateHappiness() {
+    // Base happiness decay
+    gameState.happiness = Math.max(0, gameState.happiness - 1);
+
+    // Bonus happiness from facilities
+    gameState.buildings.forEach(building => {
+        if (building && building.userData) {
+            const buildingData = getBuildingData(building.userData.type);
+            if (buildingData.dailyHappiness) {
+                gameState.happiness = Math.min(100, gameState.happiness + buildingData.dailyHappiness);
+            }
+        }
+    });
+
+    // Update happiness bar
+    updateHappinessBar(gameState.happiness);
+}
+
+// Game loop
+function animate() {
+    requestAnimationFrame(animate);
+    
+    const delta = clock.getDelta();
+    
+    // Update timers
+    dayTimer += delta;
+    roadUpdateTimer += delta;
+    
+    // Check for day advancement
+    if (dayTimer >= DAY_DURATION) {
+        dayTimer = 0;
+        advanceDay();
+    }
+    
+    // Check for road network update
+    if (roadUpdateTimer >= ROAD_UPDATE_INTERVAL) {
+        roadUpdateTimer = 0;
+        updateRoadNetwork();
+    }
+    
+    // Update day timer display
+    const dayProgress = (dayTimer / DAY_DURATION) * 100;
+    updateDayTimer(dayProgress);
+    
+    // Update game systems
+    updateGame(delta);
+    updatePeople(delta);
+    updateVehicles(delta);
+    
+    // Only update controls if they exist
+    if (controls) {
+        controls.update();
+    }
+    
+    // Update building info overlay
+    if (buildingInfoOverlay) {
+        buildingInfoOverlay.update(camera);
+    }
+    
+    // Only render if renderer and scene are initialized
+    if (renderer && scene && camera) {
+        renderer.render(scene, camera);
+    }
+}
+
+// Find the removeBuilding function and expose it to the window object
+function removeBuilding(building) {
+    if (!building || !building.userData) return;
+    
+    // Hide building info overlay
+    buildingInfoOverlay.hide();
+    
+    // Get building data
+    const gridX = building.userData.gridX;
+    const gridZ = building.userData.gridZ;
+    const buildingType = building.userData.type;
+    
+    // Get building dimensions
+    const buildingData = getBuildingData(buildingType);
+    const gridWidth = buildingData.gridSize ? buildingData.gridSize.width : 1;
+    const gridDepth = buildingData.gridSize ? buildingData.gridSize.depth : 1;
+    
+    // Clear all grid cells occupied by the building
+    for (let dx = 0; dx < gridWidth; dx++) {
+        for (let dz = 0; dz < gridDepth; dz++) {
+            gameState.grid[gridX + dx][gridZ + dz] = null;
+        }
+    }
+    
+    // Update game state based on building type
+    if (buildingType === 'house' || buildingType === 'villa') {
+        // Reduce population
+        const buildingData = getBuildingData(buildingType);
+        gameState.population -= buildingData.population || 0;
+        
+        // Remove people associated with this house
+        for (let i = gameState.people.length - 1; i >= 0; i--) {
+            const person = gameState.people[i];
+            // Check if person's home is in any cell occupied by this building
+            for (let dx = 0; dx < gridWidth; dx++) {
+                for (let dz = 0; dz < gridDepth; dz++) {
+                    if (person.homeX === gridX + dx && person.homeZ === gridZ + dz) {
+                        scene.remove(person.model);
+                        gameState.people.splice(i, 1);
+                        break;
+                    }
+                }
+            }
+        }
+    } else if (buildingType === 'road') {
+        // Remove from roads array
+        for (let i = gameState.roads.length - 1; i >= 0; i--) {
+            if (gameState.roads[i].gridX === gridX && gameState.roads[i].gridZ === gridZ) {
+                gameState.roads.splice(i, 1);
+                break;
+            }
+        }
+        
+        // Remove vehicles on this road
+        for (let i = gameState.vehicles.length - 1; i >= 0; i--) {
+            if (gameState.vehicles[i].currentX === gridX && gameState.vehicles[i].currentZ === gridZ) {
+                scene.remove(gameState.vehicles[i].model);
+                gameState.vehicles.splice(i, 1);
+            }
+        }
+    }
+    
+    // Remove from buildings array
+    const buildingIndex = gameState.buildings.indexOf(building);
+    if (buildingIndex !== -1) {
+        gameState.buildings.splice(buildingIndex, 1);
+    }
+    
+    // Remove from scene
+    scene.remove(building);
+    
+    // Update UI
+    updateUI(gameState);
+    showMessage(languageManager.translate('messages.buildingRemoved', { building: getBuildingName(buildingType) }));
+}
+
+// Expose removeBuilding to the window object
+window.removeBuilding = removeBuilding;

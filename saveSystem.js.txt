@@ -1,0 +1,1059 @@
+// Save system for City Sim game
+import { hasRoadAt, createRoadElement } from './buildings';
+import languageManager from './languageManager';
+
+const STORAGE_KEY = 'citySimSaves';
+
+// Current active slot number (1-3), or null if not using a slot
+let activeSlot = null;
+
+/**
+ * Initialize the save system
+ * @param {Function} showMessageCallback - Function to show messages to the user
+ */
+function initializeSaveSystem(showMessageCallback) {
+    // Setup the save and load buttons
+    const saveButton = document.getElementById('save-btn');
+    const loadButton = document.getElementById('load-btn');
+    const saveModal = document.getElementById('save-modal');
+    const loadModal = document.getElementById('load-modal');
+    const closeButtons = document.querySelectorAll('.close-modal');
+    
+    // Set up save button
+    saveButton.addEventListener('click', () => {
+        updateSaveSlots();
+        saveModal.style.display = 'flex';
+    });
+    
+    // Set up load button
+    loadButton.addEventListener('click', () => {
+        updateLoadSlots();
+        loadModal.style.display = 'flex';
+    });
+    
+    // Set up close buttons
+    closeButtons.forEach(button => {
+        button.addEventListener('click', () => {
+            saveModal.style.display = 'none';
+            loadModal.style.display = 'none';
+        });
+    });
+    
+    // Close modal when clicking outside
+    window.addEventListener('click', (event) => {
+        if (event.target === saveModal) {
+            saveModal.style.display = 'none';
+        }
+        if (event.target === loadModal) {
+            loadModal.style.display = 'none';
+        }
+    });
+    
+    // Setup save slot buttons
+    setupSaveSlotButtons(showMessageCallback);
+    
+    // Setup load slot buttons
+    setupLoadSlotButtons(showMessageCallback);
+}
+
+/**
+ * Setup the save slot buttons
+ * @param {Function} showMessageCallback - Function to show messages to the user
+ */
+function setupSaveSlotButtons(showMessageCallback) {
+    const saveSlotButtons = document.querySelectorAll('.save-slot-btn');
+    const saveModal = document.getElementById('save-modal');
+    
+    saveSlotButtons.forEach(button => {
+        button.addEventListener('click', () => {
+            const slotNum = parseInt(button.getAttribute('data-slot'));
+            const nameInput = document.getElementById(`save-name-${slotNum}`);
+            const saveName = nameInput.value.trim() || `Stad ${slotNum}`;
+            
+            // Save the game to this slot
+            saveGame(slotNum, saveName, showMessageCallback);
+            
+            // Close the modal
+            saveModal.style.display = 'none';
+        });
+    });
+    
+    // Add delete buttons for each save slot
+    const deleteButtons = document.querySelectorAll('.delete-slot-btn');
+    deleteButtons.forEach(button => {
+        button.addEventListener('click', (event) => {
+            // Prevent click from propagating to parent elements
+            event.stopPropagation();
+            
+            const slotNum = parseInt(button.getAttribute('data-slot'));
+            const confirmDelete = confirm(languageManager.translate('saveLoad.messages.deleteConfirm', { slot: slotNum }));
+            
+            if (confirmDelete) {
+                // Delete the game from this slot
+                deleteGame(slotNum, showMessageCallback);
+            }
+        });
+    });
+}
+
+/**
+ * Setup the load slot buttons
+ * @param {Function} showMessageCallback - Function to show messages to the user
+ */
+function setupLoadSlotButtons(showMessageCallback) {
+    const loadSlotButtons = document.querySelectorAll('.load-slot-btn');
+    const loadModal = document.getElementById('load-modal');
+    
+    loadSlotButtons.forEach(button => {
+        button.addEventListener('click', () => {
+            const slotNum = parseInt(button.getAttribute('data-slot'));
+            
+            // Load the game from this slot
+            loadGame(slotNum, showMessageCallback);
+            
+            // Close the modal
+            loadModal.style.display = 'none';
+        });
+    });
+    
+    // Add delete buttons for each load slot
+    const deleteButtons = document.querySelectorAll('#load-modal .delete-slot-btn');
+    deleteButtons.forEach(button => {
+        button.addEventListener('click', (event) => {
+            // Prevent click from propagating to parent elements
+            event.stopPropagation();
+            
+            const slotNum = parseInt(button.getAttribute('data-slot'));
+            const confirmDelete = confirm(languageManager.translate('saveLoad.messages.deleteConfirm', { slot: slotNum }));
+            
+            if (confirmDelete) {
+                // Delete the game from this slot
+                deleteGame(slotNum, showMessageCallback);
+            }
+        });
+    });
+}
+
+/**
+ * Update the save slots display
+ */
+function updateSaveSlots() {
+    const saves = getSaves();
+    
+    for (let i = 1; i <= 3; i++) {
+        const saveInfo = saves[i];
+        const nameInput = document.getElementById(`save-name-${i}`);
+        const saveDate = document.getElementById(`save-date-${i}`);
+        const deleteButton = document.getElementById(`delete-save-${i}`);
+        
+        if (saveInfo) {
+            nameInput.value = saveInfo.name;
+            saveDate.textContent = new Date(saveInfo.date).toLocaleString();
+            if (deleteButton) {
+                deleteButton.style.display = 'inline-block';
+            }
+        } else {
+            nameInput.value = `Stad ${i}`;
+            saveDate.textContent = 'Leeg slot';
+            if (deleteButton) {
+                deleteButton.style.display = 'none';
+            }
+        }
+        
+        // Highlight active slot
+        const slotButton = document.querySelector(`.save-slot-btn[data-slot="${i}"]`);
+        if (i === activeSlot) {
+            slotButton.classList.add('active-slot');
+        } else {
+            slotButton.classList.remove('active-slot');
+        }
+    }
+}
+
+/**
+ * Update the load slots display
+ */
+function updateLoadSlots() {
+    const saves = getSaves();
+    
+    for (let i = 1; i <= 3; i++) {
+        const saveInfo = saves[i];
+        const slotInfo = document.getElementById(`load-info-${i}`);
+        const slotDate = document.getElementById(`load-date-${i}`);
+        const loadButton = document.querySelector(`.load-slot-btn[data-slot="${i}"]`);
+        const deleteButton = document.getElementById(`delete-load-${i}`);
+        
+        if (saveInfo) {
+            slotInfo.textContent = saveInfo.name;
+            slotDate.textContent = new Date(saveInfo.date).toLocaleString();
+            loadButton.disabled = false;
+            if (deleteButton) {
+                deleteButton.style.display = 'inline-block';
+            }
+        } else {
+            slotInfo.textContent = 'Leeg slot';
+            slotDate.textContent = '';
+            loadButton.disabled = true;
+            if (deleteButton) {
+                deleteButton.style.display = 'none';
+            }
+        }
+    }
+}
+
+/**
+ * Get all the saves from localStorage
+ * @returns {Object} The saved games
+ */
+function getSaves() {
+    const savesJSON = localStorage.getItem(STORAGE_KEY);
+    return savesJSON ? JSON.parse(savesJSON) : {};
+}
+
+/**
+ * Save the game to a slot
+ * @param {number} slotNum - The slot number (1-3)
+ * @param {string} saveName - The name for this save
+ * @param {Function} showMessageCallback - Function to show messages to the user
+ */
+function saveGame(slotNum, saveName, showMessageCallback) {
+    if (slotNum < 1 || slotNum > 3) {
+        showMessageCallback(languageManager.translate('saveLoad.messages.invalidSlot'));
+        return;
+    }
+    
+    // Get the game state to save
+    const gameData = {
+        gameState: {
+            money: window.gameState.money,
+            population: window.gameState.population,
+            happiness: window.gameState.happiness,
+            day: window.gameState.day,
+            lastPersonId: window.gameState.lastPersonId || 0,
+            lastVehicleId: window.gameState.lastVehicleId || 0
+        },
+        buildings: serializeBuildings(window.gameState.buildings),
+        people: serializePeople(window.gameState.people),
+        vehicles: serializeVehicles(window.gameState.vehicles),
+        grid: serializeGrid(window.gameState.grid)
+    };
+    
+    // Get all existing saves
+    const saves = getSaves();
+    
+    // Add/update this save
+    saves[slotNum] = {
+        name: saveName,
+        date: new Date().toISOString(),
+        data: gameData
+    };
+    
+    // Save back to localStorage
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(saves));
+    
+    // Update active slot
+    activeSlot = slotNum;
+    
+    showMessageCallback(languageManager.translate('saveLoad.messages.saveSuccess', { slot: slotNum, name: saveName }));
+}
+
+/**
+ * Load a game from a specific slot
+ * @param {number} slotNum - The slot number (1-3)
+ * @param {Function} showMessageCallback - Function to show messages to the user
+ */
+function loadGame(slotNum, showMessageCallback) {
+    // Get all existing saves
+    const saves = getSaves();
+    
+    // Check if slot exists
+    if (!saves[slotNum]) {
+        showMessageCallback(languageManager.translate('saveLoad.messages.noSaveFound'));
+        return;
+    }
+    
+    // Get the save data
+    const saveData = saves[slotNum];
+    
+    // Check if we have valid data
+    if (!saveData || !saveData.data) {
+        showMessageCallback(languageManager.translate('saveLoad.messages.corruptedData'));
+        return;
+    }
+    
+    // Extract the actual game data
+    const gameData = saveData.data;
+    
+    // Import needed objects/functions
+    const { scene, gameState, updateUI, buildingModels, createVehicleModel, createPersonModel } = window;
+    
+    try {
+        // Reset current game state first
+        resetGameForLoading(gameState, scene);
+        
+        // Set basic state with defaults for missing values
+        gameState.money = gameData.gameState?.money || 1000;
+        gameState.population = gameData.gameState?.population || 0;
+        gameState.happiness = gameData.gameState?.happiness || 100;
+        gameState.day = gameData.gameState?.day || 1;
+        gameState.lastPersonId = gameData.gameState?.lastPersonId || 0;
+        gameState.lastVehicleId = gameData.gameState?.lastVehicleId || 0;
+        
+        // Ensure remove mode is off
+        gameState.removeMode = false;
+        gameState.selectedBuilding = null;
+        
+        // Update UI elements for remove mode
+        document.body.classList.remove('remove-mode');
+        const removeButton = document.getElementById('remove-btn');
+        if (removeButton) {
+            removeButton.classList.remove('active');
+        }
+        
+        // Recreate the grid
+        deserializeGrid(gameData.grid, gameState.grid);
+        
+        // Recreate all buildings
+        if (gameData.buildings && Array.isArray(gameData.buildings)) {
+            // First pass: recreate all non-road buildings
+            gameData.buildings.forEach(buildingData => {
+                if (buildingData && buildingData.type && buildingData.type !== 'road' && 
+                    buildingData.gridX !== undefined && buildingData.gridZ !== undefined) {
+                    try {
+                        deserializeBuilding(buildingData, scene, gameState);
+                    } catch (err) {
+                        console.error("Error recreating building:", err);
+                    }
+                }
+            });
+            
+            // Second pass: recreate all roads
+            gameData.buildings.forEach(buildingData => {
+                if (buildingData && buildingData.type === 'road' && 
+                    buildingData.gridX !== undefined && buildingData.gridZ !== undefined) {
+                    try {
+                        deserializeBuilding(buildingData, scene, gameState);
+                        
+                        // Add to roads array
+                        gameState.roads.push({
+                            gridX: buildingData.gridX,
+                            gridZ: buildingData.gridZ,
+                            model: gameState.grid[buildingData.gridX][buildingData.gridZ]
+                        });
+                    } catch (err) {
+                        console.error("Error recreating road:", err);
+                    }
+                }
+            });
+            
+            // After all roads are placed, update their connections
+            updateAllRoadConnections(gameState, scene);
+        }
+        
+        // Recreate all people
+        if (gameData.people && Array.isArray(gameData.people)) {
+            gameData.people.forEach(personData => {
+                try {
+                    deserializePerson(personData, scene, gameState);
+                } catch (err) {
+                    console.error("Error recreating person:", err);
+                }
+            });
+        }
+        
+        // Recreate all vehicles
+        if (gameData.vehicles && Array.isArray(gameData.vehicles)) {
+            gameData.vehicles.forEach(vehicleData => {
+                try {
+                    deserializeVehicle(vehicleData, scene, gameState);
+                } catch (err) {
+                    console.error("Error recreating vehicle:", err);
+                }
+            });
+        }
+        
+        // Set active slot
+        activeSlot = slotNum;
+        
+        // Update the UI
+        updateUI(gameState);
+        
+        // Update save slots to reflect active slot
+        updateSaveSlots();
+        updateLoadSlots();
+        
+        showMessageCallback(languageManager.translate('saveLoad.messages.loadSuccess', { name: saveData.name }));
+        
+    } catch (error) {
+        console.error("Error loading game:", error);
+        showMessageCallback(languageManager.translate('saveLoad.messages.loadError'));
+    }
+}
+
+/**
+ * Reset game state for loading a saved game
+ * @param {Object} gameState - The game state object
+ * @param {Object} scene - The Three.js scene
+ */
+function resetGameForLoading(gameState, scene) {
+    // Remove all buildings from scene
+    if (gameState.buildings && Array.isArray(gameState.buildings)) {
+        gameState.buildings.forEach(building => {
+            if (building) {
+                scene.remove(building);
+            }
+        });
+    }
+    
+    // Remove all people from scene
+    if (gameState.people && Array.isArray(gameState.people)) {
+        gameState.people.forEach(person => {
+            if (person && person.model) {
+                scene.remove(person.model);
+            }
+        });
+    }
+    
+    // Remove all vehicles from scene
+    if (gameState.vehicles && Array.isArray(gameState.vehicles)) {
+        gameState.vehicles.forEach(vehicle => {
+            if (vehicle && vehicle.model) {
+                scene.remove(vehicle.model);
+            }
+        });
+    }
+    
+    // Reset game state arrays
+    gameState.buildings = [];
+    gameState.roads = [];
+    gameState.people = [];
+    gameState.vehicles = [];
+    
+    // Reset grid
+    for (let i = 0; i < gameState.gridSize; i++) {
+        gameState.grid[i] = [];
+        for (let j = 0; j < gameState.gridSize; j++) {
+            gameState.grid[i][j] = null;
+        }
+    }
+    
+    // Ensure UI modes are reset
+    gameState.removeMode = false;
+    gameState.selectedBuilding = null;
+    gameState.selectedObject = null; // Reset selected object
+    
+    // Reset UI elements - safely check if they exist first
+    document.body.classList.remove('remove-mode');
+    
+    // Hide action toolbar if available
+    if (window.hideActionToolbar) {
+        window.hideActionToolbar();
+    }
+    
+    // Remove selection highlight if available
+    if (window.removeSelectionEffect) {
+        window.removeSelectionEffect();
+    }
+}
+
+// Helper functions for serialization/deserialization
+
+/**
+ * Serialize buildings for storage
+ * @param {Array} buildings - The buildings array
+ * @returns {Array} Serialized buildings data
+ */
+function serializeBuildings(buildings) {
+    return buildings.map(building => {
+        // Avoid serializing invalid buildings
+        if (!building || !building.userData || !building.userData.type) {
+            console.warn("Skipping invalid building during serialization");
+            return null;
+        }
+        
+        // Determine the actual road type for roads based on their geometry
+        let actualType = building.userData.type;
+        
+        // Get position and grid data
+        return {
+            type: actualType,
+            position: {
+                x: building.position.x,
+                y: building.position.y,
+                z: building.position.z
+            },
+            rotation: {
+                y: building.rotation.y
+            },
+            gridX: building.userData.gridX,
+            gridZ: building.userData.gridZ,
+            income: building.userData.income || 0,
+            population: building.userData.population || 0,
+            happiness: building.userData.happiness || 0,
+            connectsRoads: building.userData.connectsRoads || false
+        };
+    }).filter(Boolean); // Remove null entries
+}
+
+/**
+ * Serialize people for storage
+ * @param {Array} people - The people array
+ * @returns {Array} Serialized people data
+ */
+function serializePeople(people) {
+    return people.map(person => ({
+        id: person.id,
+        homeX: person.homeX,
+        homeZ: person.homeZ,
+        position: {
+            x: person.model.position.x,
+            y: person.model.position.y,
+            z: person.model.position.z
+        },
+        rotation: {
+            y: person.model.rotation.y
+        },
+        destinationX: person.destinationX,
+        destinationZ: person.destinationZ,
+        onRoad: person.onRoad,
+        speed: person.speed
+    }));
+}
+
+/**
+ * Serialize vehicles for storage
+ * @param {Array} vehicles - The vehicles array
+ * @returns {Array} Serialized vehicles data
+ */
+function serializeVehicles(vehicles) {
+    return vehicles.map(vehicle => ({
+        id: vehicle.id,
+        homeX: vehicle.homeX,
+        homeZ: vehicle.homeZ,
+        currentX: vehicle.currentX,
+        currentZ: vehicle.currentZ,
+        direction: vehicle.direction,
+        position: {
+            x: vehicle.model.position.x,
+            y: vehicle.model.position.y,
+            z: vehicle.model.position.z
+        },
+        rotation: {
+            y: vehicle.model.rotation.y
+        },
+        speed: vehicle.speed,
+        houseColor: vehicle.houseColor
+    }));
+}
+
+/**
+ * Serialize grid for storage
+ * @param {Array} grid - The grid array
+ * @returns {Array} Serialized grid data
+ */
+function serializeGrid(grid) {
+    const result = [];
+    
+    for (let x = 0; x < grid.length; x++) {
+        result[x] = [];
+        for (let z = 0; z < grid[x].length; z++) {
+            const cell = grid[x][z];
+            if (cell && cell.userData) {
+                result[x][z] = {
+                    type: cell.userData.type,
+                    gridX: cell.userData.gridX,
+                    gridZ: cell.userData.gridZ
+                };
+            } else {
+                result[x][z] = null;
+            }
+        }
+    }
+    
+    return result;
+}
+
+/**
+ * Deserialize grid data
+ * @param {Array} gridData - The serialized grid data
+ * @param {Array} grid - The grid to populate
+ */
+function deserializeGrid(gridData, grid) {
+    // Handle case where gridData is undefined or not an array
+    if (!gridData || !Array.isArray(gridData)) {
+        console.warn("Invalid grid data provided to deserializeGrid");
+        // Initialize empty grid based on gameState.gridSize
+        const gridSize = grid.length || 40; // Default to 40 if grid size is unknown
+        for (let x = 0; x < gridSize; x++) {
+            grid[x] = [];
+            for (let z = 0; z < gridSize; z++) {
+                grid[x][z] = null;
+            }
+        }
+        return;
+    }
+    
+    // Process each row in the grid
+    for (let x = 0; x < gridData.length; x++) {
+        grid[x] = [];
+        // Check if this row exists and is an array
+        if (gridData[x] && Array.isArray(gridData[x])) {
+            for (let z = 0; z < gridData[x].length; z++) {
+                grid[x][z] = null; // Will be populated by deserializeBuilding
+            }
+        }
+    }
+}
+
+/**
+ * Deserialize and recreate a building
+ * @param {Object} buildingData - The serialized building data
+ * @param {Object} scene - The Three.js scene
+ * @param {Object} gameState - The game state object
+ */
+function deserializeBuilding(buildingData, scene, gameState) {
+    // Import needed functions
+    const { buildingModels, createRoadElement } = window;
+    
+    // Recreate the building model
+    let buildingModel;
+    
+    // Special case for roads to ensure proper rotation and type
+    if (buildingData.type === 'road') {
+        // Use createRoadElement which properly determines road type and rotation
+        buildingModel = createRoadElement(gameState, buildingData.gridX, buildingData.gridZ);
+    } else {
+        // For non-road buildings, use standard creation
+        buildingModel = buildingModels[buildingData.type]();
+    }
+    
+    // Set position
+    buildingModel.position.set(
+        buildingData.position.x, 
+        buildingData.position.y, 
+        buildingData.position.z
+    );
+    
+    // Set rotation if specified
+    if (buildingData.rotation && typeof buildingData.rotation.y === 'number') {
+        buildingModel.rotation.y = buildingData.rotation.y;
+    }
+    
+    // Set userData using the saved data directly
+    buildingModel.userData = {
+        type: buildingData.type,
+        gridX: buildingData.gridX,
+        gridZ: buildingData.gridZ,
+        income: buildingData.income || 0,
+        population: buildingData.population || 0,
+        happiness: buildingData.happiness || 0,
+        connectsRoads: buildingData.connectsRoads || false
+    };
+    
+    // Store rotation in userData for persistence
+    if (!buildingModel.userData.rotation) {
+        buildingModel.userData.rotation = {};
+    }
+    buildingModel.userData.rotation.y = buildingModel.rotation.y;
+    
+    // Add to scene and update grid
+    scene.add(buildingModel);
+    gameState.grid[buildingData.gridX][buildingData.gridZ] = buildingModel;
+    gameState.buildings.push(buildingModel);
+}
+
+// Function to update all road connections after loading
+function updateAllRoadConnections(gameState, scene) {
+    // First, find all road positions
+    const roadPositions = [];
+    for (let x = 0; x < gameState.gridSize; x++) {
+        for (let z = 0; z < gameState.gridSize; z++) {
+            if (hasRoadAt(gameState, x, z)) {
+                roadPositions.push({ x, z });
+            }
+        }
+    }
+    
+    // Then update each road and its adjacent roads
+    roadPositions.forEach(pos => {
+        // Get the current road object from the grid
+        const existingRoad = gameState.grid[pos.x][pos.z];
+        
+        // Remove the existing road from the scene
+        scene.remove(existingRoad);
+        
+        // Create a new road with the correct type and rotation
+        const newRoad = createRoadElement(gameState, pos.x, pos.z);
+        newRoad.position.set(pos.x - 20 + 0.5, 0, pos.z - 20 + 0.5);
+        
+        // Update userData
+        newRoad.userData = {
+            ...existingRoad.userData,
+            type: 'road',
+            gridX: pos.x,
+            gridZ: pos.z
+        };
+        
+        // Add the new road to the scene
+        scene.add(newRoad);
+        
+        // Update the grid and buildings array
+        gameState.grid[pos.x][pos.z] = newRoad;
+        
+        // Update buildings array
+        const buildingIndex = gameState.buildings.indexOf(existingRoad);
+        if (buildingIndex !== -1) {
+            gameState.buildings[buildingIndex] = newRoad;
+        }
+        
+        // Update roads array
+        const roadIndex = gameState.roads.findIndex(road => 
+            road.gridX === pos.x && road.gridZ === pos.z);
+        if (roadIndex !== -1) {
+            gameState.roads[roadIndex].model = newRoad;
+        }
+    });
+}
+
+/**
+ * Deserialize and recreate a person
+ * @param {Object} personData - The serialized person data
+ * @param {Object} scene - The Three.js scene
+ * @param {Object} gameState - The game state object
+ */
+function deserializePerson(personData, scene, gameState) {
+    try {
+        // Import needed functions
+        const { createPersonModel } = window;
+        
+        // Create a valid copy of person data with defaults for missing properties
+        const validPersonData = {
+            id: personData && typeof personData.id === 'number' ? personData.id : gameState.lastPersonId++,
+            homeX: personData && typeof personData.homeX === 'number' && !isNaN(personData.homeX) ? 
+                   personData.homeX : findValidHouseLocation(gameState),
+            homeZ: personData && typeof personData.homeZ === 'number' && !isNaN(personData.homeZ) ? 
+                   personData.homeZ : findValidHouseLocation(gameState, true),
+            position: {
+                x: personData && personData.position && typeof personData.position.x === 'number' ? 
+                   personData.position.x : 0,
+                y: 0.05,
+                z: personData && personData.position && typeof personData.position.z === 'number' ? 
+                   personData.position.z : 0
+            },
+            rotation: {
+                y: personData && personData.rotation && typeof personData.rotation.y === 'number' ? 
+                   personData.rotation.y : 0
+            },
+            speed: personData && typeof personData.speed === 'number' && !isNaN(personData.speed) ? 
+                   personData.speed : 0.01 + Math.random() * 0.01
+        };
+        
+        // Ensure homeX and homeZ refer to a valid house
+        if (!isValidHouseLocation(gameState, validPersonData.homeX, validPersonData.homeZ)) {
+            const newLocation = findAnyHouseLocation(gameState);
+            if (newLocation) {
+                validPersonData.homeX = newLocation.x;
+                validPersonData.homeZ = newLocation.z;
+            } else {
+                // No houses in the game, create one
+                validPersonData.homeX = 20;
+                validPersonData.homeZ = 20;
+            }
+        }
+        
+        // Create person model
+        const person = createPersonModel();
+        
+        if (!person) {
+            console.error("Failed to create person model");
+            return;
+        }
+        
+        // Set position near home if position is invalid
+        if (Math.abs(validPersonData.position.x) < 0.1 && Math.abs(validPersonData.position.z) < 0.1) {
+            validPersonData.position.x = validPersonData.homeX - 20 + 0.5;
+            validPersonData.position.z = validPersonData.homeZ - 20 + 0.5;
+        }
+        
+        // Set position and rotation
+        person.position.set(
+            validPersonData.position.x,
+            validPersonData.position.y,
+            validPersonData.position.z
+        );
+        person.rotation.y = validPersonData.rotation.y;
+        
+        // Create person data
+        const newPerson = {
+            id: validPersonData.id,
+            model: person,
+            homeX: validPersonData.homeX,
+            homeZ: validPersonData.homeZ,
+            destinationX: null, // Reset destination
+            destinationZ: null, // Reset destination
+            onRoad: false,      // Reset on-road status
+            speed: validPersonData.speed
+        };
+        
+        // Add to gameState and scene
+        gameState.people.push(newPerson);
+        scene.add(person);
+        
+        // Update last ID if needed
+        if (validPersonData.id >= gameState.lastPersonId) {
+            gameState.lastPersonId = validPersonData.id + 1;
+        }
+        
+        return newPerson;
+    } catch (error) {
+        console.error("Error deserializing person:", error);
+        // Try to create a replacement person
+        try {
+            const randomHouse = findAnyHouseLocation(gameState);
+            if (randomHouse) {
+                return spawnReplacementPerson(gameState, scene, randomHouse.x, randomHouse.z);
+            }
+        } catch (e) {
+            console.error("Failed to create replacement person:", e);
+        }
+        return null;
+    }
+}
+
+/**
+ * Check if a location contains a valid house
+ * @param {Object} gameState - The game state
+ * @param {number} x - X coordinate
+ * @param {number} z - Z coordinate
+ * @returns {boolean} - Whether the location contains a house
+ */
+function isValidHouseLocation(gameState, x, z) {
+    return gameState.grid[x] && 
+           gameState.grid[x][z] && 
+           gameState.grid[x][z].userData && 
+           gameState.grid[x][z].userData.type === 'house';
+}
+
+/**
+ * Find any house in the game
+ * @param {Object} gameState - The game state
+ * @returns {Object|null} - Coordinates of a house or null
+ */
+function findAnyHouseLocation(gameState) {
+    for (let x = 0; x < gameState.gridSize; x++) {
+        for (let z = 0; z < gameState.gridSize; z++) {
+            if (isValidHouseLocation(gameState, x, z)) {
+                return { x, z };
+            }
+        }
+    }
+    return null;
+}
+
+/**
+ * Find a valid house location or default to center
+ * @param {Object} gameState - The game state
+ * @param {boolean} isZ - Whether to return Z coordinate
+ * @returns {number} - A valid coordinate
+ */
+function findValidHouseLocation(gameState, isZ = false) {
+    const house = findAnyHouseLocation(gameState);
+    if (house) {
+        return isZ ? house.z : house.x;
+    }
+    return 20; // Default to center of grid
+}
+
+/**
+ * Spawn a replacement person when repair fails
+ * @param {Object} gameState - The game state
+ * @param {Object} scene - The scene
+ * @param {number} x - X coordinate
+ * @param {number} z - Z coordinate
+ * @returns {Object} - The new person
+ */
+function spawnReplacementPerson(gameState, scene, x, z) {
+    const { createPersonModel } = window;
+    
+    // Create model
+    const person = createPersonModel();
+    person.position.set(x - 20 + 0.5, 0.05, z - 20 + 0.5);
+    
+    // Create data
+    const id = gameState.lastPersonId++;
+    const personData = {
+        id: id,
+        model: person,
+        homeX: x,
+        homeZ: z,
+        destinationX: null,
+        destinationZ: null,
+        onRoad: false,
+        speed: 0.01 + Math.random() * 0.01
+    };
+    
+    // Add to game
+    gameState.people.push(personData);
+    scene.add(person);
+    
+    return personData;
+}
+
+/**
+ * Deserialize and recreate a vehicle
+ * @param {Object} vehicleData - The serialized vehicle data
+ * @param {Object} scene - The Three.js scene
+ * @param {Object} gameState - The game state object
+ */
+function deserializeVehicle(vehicleData, scene, gameState) {
+    try {
+        // Import needed functions
+        const { createVehicleModel } = window;
+        
+        // Validate road existence first
+        if (!hasRoadAt(gameState, vehicleData.currentX, vehicleData.currentZ)) {
+            // Find a valid road
+            if (gameState.roads.length === 0) {
+                // No roads available, don't create vehicle
+                return;
+            }
+            
+            // Pick a random road
+            const randomRoad = gameState.roads[Math.floor(Math.random() * gameState.roads.length)];
+            vehicleData.currentX = randomRoad.gridX;
+            vehicleData.currentZ = randomRoad.gridZ;
+        }
+        
+        // Create vehicle model with the house color
+        const vehicle = createVehicleModel(vehicleData.houseColor);
+        
+        if (!vehicle) {
+            console.error("Failed to create vehicle model");
+            return;
+        }
+        
+        // Set position and rotation - using consistent coordinates
+        vehicle.position.set(
+            vehicleData.currentX - 20 + 0.5, // Using correct offset for 40x40 grid
+            0.09,
+            vehicleData.currentZ - 20 + 0.5  // Using correct offset for 40x40 grid
+        );
+        vehicle.rotation.y = vehicleData.rotation.y;
+        
+        // Validate direction
+        const direction = vehicleData.direction !== undefined ? 
+            Math.min(Math.max(0, vehicleData.direction), 3) : 0;
+        
+        // Create vehicle data with all required fields
+        const newVehicle = {
+            id: vehicleData.id || gameState.lastVehicleId++,
+            model: vehicle,
+            currentX: vehicleData.currentX,
+            currentZ: vehicleData.currentZ,
+            destinationX: null, // Always reset destination
+            destinationZ: null, // Always reset destination
+            direction: direction,
+            speed: vehicleData.speed || 0.02,
+            homeX: vehicleData.homeX,
+            homeZ: vehicleData.homeZ,
+            houseColor: vehicleData.houseColor || 0x3f51b5
+        };
+        
+        // Validate that the vehicle's home actually exists
+        const homeExists = gameState.grid[newVehicle.homeX] && 
+                          gameState.grid[newVehicle.homeX][newVehicle.homeZ] && 
+                          gameState.grid[newVehicle.homeX][newVehicle.homeZ].userData && 
+                          gameState.grid[newVehicle.homeX][newVehicle.homeZ].userData.type === 'house';
+                          
+        if (!homeExists) {
+            // Find a random house to associate with
+            let foundHome = false;
+            for (let x = 0; x < gameState.gridSize; x++) {
+                for (let z = 0; z < gameState.gridSize; z++) {
+                    const cell = gameState.grid[x][z];
+                    if (cell && cell.userData && cell.userData.type === 'house') {
+                        newVehicle.homeX = x;
+                        newVehicle.homeZ = z;
+                        foundHome = true;
+                        break;
+                    }
+                }
+                if (foundHome) break;
+            }
+            
+            // If no home found, don't add the vehicle
+            if (!foundHome) {
+                scene.remove(vehicle);
+                return;
+            }
+        }
+        
+        // Add to gameState and scene
+        gameState.vehicles.push(newVehicle);
+        scene.add(vehicle);
+        
+        // Update last ID if needed
+        if (vehicleData.id >= gameState.lastVehicleId) {
+            gameState.lastVehicleId = vehicleData.id + 1;
+        }
+    } catch (error) {
+        console.error("Error deserializing vehicle:", error);
+        // If any error occurs, we just skip this vehicle
+    }
+}
+
+/**
+ * Get the current active slot
+ * @returns {number|null} The active slot number or null
+ */
+function getActiveSlot() {
+    return activeSlot;
+}
+
+/**
+ * Delete a game save from a slot
+ * @param {number} slotNum - The slot number (1-3)
+ * @param {Function} showMessageCallback - Function to show messages to the user
+ */
+function deleteGame(slotNum, showMessageCallback) {
+    if (slotNum < 1 || slotNum > 3) {
+        showMessageCallback(languageManager.translate('saveLoad.messages.invalidSlot'));
+        return;
+    }
+    
+    // Get all existing saves
+    const saves = getSaves();
+    
+    // Check if slot exists
+    if (!saves[slotNum]) {
+        showMessageCallback(languageManager.translate('saveLoad.messages.noSaveFound'));
+        return;
+    }
+    
+    // Remove this save
+    delete saves[slotNum];
+    
+    // Save back to localStorage
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(saves));
+    
+    // Reset active slot if we deleted it
+    if (activeSlot === slotNum) {
+        activeSlot = null;
+    }
+    
+    showMessageCallback(languageManager.translate('saveLoad.messages.deleteSuccess', { slot: slotNum }));
+    
+    // Update the save slots display
+    updateSaveSlots();
+    updateLoadSlots();
+}
+
+export {
+    initializeSaveSystem,
+    saveGame,
+    loadGame,
+    updateSaveSlots,
+    updateLoadSlots,
+    getActiveSlot,
+    deleteGame
+}; 

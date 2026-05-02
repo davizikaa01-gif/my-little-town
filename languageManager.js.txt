@@ -1,0 +1,213 @@
+/**
+ * Manages translations and language switching for the application
+ */
+class LanguageManager {
+    constructor() {
+        this.currentLanguage = localStorage.getItem('language') || 'nl';
+        this.translations = {};
+        this.loadedLanguages = new Set();
+        console.log('LanguageManager initialized with language:', this.currentLanguage);
+    }
+
+    /**
+     * Initialize the language manager and load the default language
+     */
+    async init() {
+        console.log('Initializing language manager...');
+        await this.loadLanguage(this.currentLanguage);
+        this.updatePageLanguage();
+        console.log('Language manager initialized with translations:', this.translations);
+    }
+
+    /**
+     * Load a language file
+     * @param {string} lang - Language code (e.g., 'nl' or 'en')
+     */
+    async loadLanguage(lang) {
+        console.log('Loading language:', lang);
+        if (this.loadedLanguages.has(lang)) {
+            console.log('Language already loaded:', lang);
+            return;
+        }
+
+        try {
+            const response = await fetch(`languages/${lang}.json`);
+            if (!response.ok) {
+                throw new Error(`Failed to load ${lang} translations (status: ${response.status})`);
+            }
+            
+            this.translations[lang] = await response.json();
+            this.loadedLanguages.add(lang);
+            console.log(`Successfully loaded ${lang} translations:`, this.translations[lang]);
+        } catch (error) {
+            console.error(`Error loading language ${lang}:`, error);
+            // Fallback to Dutch if loading fails
+            if (lang !== 'nl') {
+                console.log('Falling back to Dutch...');
+                await this.loadLanguage('nl');
+                this.currentLanguage = 'nl';
+            }
+        }
+    }
+
+    /**
+     * Switch to a different language
+     * @param {string} lang - Language code to switch to
+     */
+    async switchLanguage(lang) {
+        if (lang === this.currentLanguage) return;
+        
+        await this.loadLanguage(lang);
+        this.currentLanguage = lang;
+        localStorage.setItem('language', lang);
+        this.updatePageLanguage();
+    }
+
+    /**
+     * Get a translated string by key
+     * @param {string} key - Dot notation key (e.g., 'general.title')
+     * @param {Object} params - Optional parameters for string interpolation
+     * @returns {string} Translated string
+     */
+    translate(key, params = {}) {
+        const keys = key.split('.');
+        let value = this.translations[this.currentLanguage];
+
+        // Traverse the nested object
+        for (const k of keys) {
+            if (!value || !value[k]) {
+                console.warn(`Translation missing for key: ${key}`);
+                return key;
+            }
+            value = value[k];
+        }
+
+        // Handle array values (like instructions.steps)
+        if (Array.isArray(value)) {
+            return value;
+        }
+
+        // Replace placeholders with actual values
+        return value.replace(/\{(\w+)\}/g, (match, param) => {
+            return params[param] !== undefined ? params[param] : match;
+        });
+    }
+
+    /**
+     * Update all translatable elements on the page
+     */
+    updatePageLanguage() {
+        // Update HTML lang attribute
+        document.documentElement.lang = this.currentLanguage;
+
+        // Update document title
+        document.title = this.translate('general.title');
+
+        // Update all elements with data-i18n attribute
+        document.querySelectorAll('[data-i18n]').forEach(element => {
+            const key = element.getAttribute('data-i18n');
+            
+            // Handle arrays (like instructions.steps)
+            const translation = this.translate(key);
+            if (Array.isArray(translation)) {
+                if (element.tagName === 'UL' || element.tagName === 'OL') {
+                    element.innerHTML = translation.map(step => `<li>${step}</li>`).join('');
+                } else {
+                    element.innerHTML = translation.join('<br>');
+                }
+            } else {
+                element.textContent = translation;
+            }
+        });
+
+        // Update all elements with data-i18n-placeholder
+        document.querySelectorAll('[data-i18n-placeholder]').forEach(element => {
+            const key = element.getAttribute('data-i18n-placeholder');
+            const params = element.getAttribute('data-placeholder-params');
+            element.placeholder = this.translate(key, params ? JSON.parse(params) : {});
+        });
+
+        // Update all elements with data-i18n-title
+        document.querySelectorAll('[data-i18n-title]').forEach(element => {
+            const key = element.getAttribute('data-i18n-title');
+            element.title = this.translate(key);
+        });
+
+        // Update all building buttons
+        document.querySelectorAll('[data-i18n-building]').forEach(button => {
+            const key = button.getAttribute('data-i18n-building');
+            const cost = button.getAttribute('data-cost');
+            const buildingName = this.translate(key);
+            button.textContent = `${buildingName} (€${cost})`;
+        });
+
+        // Update stats labels
+        const statsLabels = {
+            'money-label': 'stats.money',
+            'population-label': 'stats.population',
+            'happiness-label': 'stats.happiness',
+            'day-label': 'stats.day'
+        };
+
+        Object.entries(statsLabels).forEach(([id, key]) => {
+            const element = document.getElementById(id);
+            if (element) {
+                element.textContent = this.translate(key) + ':';
+            }
+        });
+
+        // Update building categories
+        document.querySelectorAll('[data-i18n-category]').forEach(element => {
+            const key = element.getAttribute('data-i18n-category');
+            element.textContent = this.translate(key);
+        });
+
+        // Update instructions
+        const instructionsSteps = document.querySelector('[data-i18n="instructions.steps"]');
+        if (instructionsSteps) {
+            const steps = this.translate('instructions.steps');
+            if (Array.isArray(steps)) {
+                instructionsSteps.innerHTML = steps.map(step => `<p>${step}</p>`).join('');
+            }
+        }
+
+        // Dispatch event for components that need to update dynamically
+        window.dispatchEvent(new CustomEvent('languageChanged', {
+            detail: { language: this.currentLanguage }
+        }));
+
+        // Update game UI if available
+        if (typeof window.updateUI === 'function' && window.gameState) {
+            window.updateUI(window.gameState);
+        }
+    }
+
+    /**
+     * Get the current language code
+     * @returns {string} Current language code
+     */
+    getCurrentLanguage() {
+        return this.currentLanguage;
+    }
+
+    /**
+     * Check if a translation exists for a given key
+     * @param {string} key - Dot notation key
+     * @returns {boolean} Whether the translation exists
+     */
+    hasTranslation(key) {
+        const keys = key.split('.');
+        let value = this.translations[this.currentLanguage];
+
+        for (const k of keys) {
+            if (!value || !value[k]) return false;
+            value = value[k];
+        }
+
+        return true;
+    }
+}
+
+// Create and export a singleton instance
+const languageManager = new LanguageManager();
+export default languageManager; 

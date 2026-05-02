@@ -1,0 +1,133 @@
+import * as THREE from 'three';
+import { 
+    buildingModels, 
+    getBuildingData, 
+    getBuildingName,
+    hasRoadAt,
+    findRoadDestination,
+    findNextRoadSegment
+} from './buildings';
+import { createVehicleModel, spawnVehicle } from './vehicles';
+import { createPersonModel, spawnPerson } from './people';
+import { showMessage } from './ui';
+import { AirTraffic } from './airTraffic';
+import { RainSystem } from './weather';
+
+// Game state
+const gameState = {
+    money: 250,
+    population: 0,
+    happiness: 100,
+    day: 1,
+    selectedBuilding: null,
+    removeMode: false,
+    buildings: [],
+    roads: [],
+    people: [],
+    vehicles: [],
+    grid: [],
+    gridSize: 20,
+    lastPersonId: 0,
+    lastVehicleId: 0,
+    selectionMode: false,
+    selectedObject: null,
+    
+    // Ziekte mechanisme
+    disease: {
+        active: false,
+        severity: 0,       // 0-10, hoe erger de ziekte
+        daysSinceOutbreak: 0,
+        affectedHouses: [],
+        ambulanceActive: false,
+        ambulance: null
+    },
+
+    // Luchtverkeer systeem
+    airTraffic: null,
+
+    // Weer systeem
+    weather: {
+        system: null,      // RainSystem instance
+        isRaining: false,  // Huidige status
+        rainDuration: 0,   // Aantal dagen dat het regent
+        maxRainDuration: 3 // Maximum aantal dagen regen
+    }
+};
+
+// Initialiseer het luchtverkeer systeem
+export function initializeAirTraffic(scene) {
+    gameState.airTraffic = new AirTraffic(scene, gameState.gridSize);
+}
+
+// Initialiseer het weer
+export function initializeWeather(scene) {
+    gameState.weather.system = new RainSystem(scene);
+    
+    // Start met een willekeurige kans op regen
+    if (Math.random() < 0.3) { // 30% kans op regen bij start
+        startRain();
+    }
+}
+
+// Start de regen
+function startRain() {
+    if (!gameState.weather.isRaining) {
+        gameState.weather.isRaining = true;
+        gameState.weather.rainDuration = 0;
+        gameState.weather.system.startRain();
+        gameState.happiness = Math.max(0, gameState.happiness - 5); // Direct effect op geluk
+        showMessage("Het regent! De inwoners zijn minder blij.", "warning");
+    }
+}
+
+// Stop de regen
+function stopRain() {
+    if (gameState.weather.isRaining) {
+        gameState.weather.isRaining = false;
+        gameState.weather.system.stopRain();
+        gameState.happiness = Math.min(100, gameState.happiness + 2); // Kleine boost als het stopt
+        showMessage("De regen is gestopt! De zon breekt door.", "info");
+    }
+}
+
+// Update functie voor de game loop
+export function updateGame(deltaTime) {
+    // Update luchtverkeer als het geïnitialiseerd is
+    if (gameState.airTraffic) {
+        gameState.airTraffic.update(deltaTime);
+    }
+    
+    // Update weer als het geïnitialiseerd is
+    if (gameState.weather.system) {
+        gameState.weather.system.update(deltaTime);
+    }
+    
+    // ... rest van de game updates ...
+}
+
+// Functie om het weer te updaten bij een nieuwe dag
+export function updateWeather() {
+    if (!gameState.weather.system) return;
+
+    if (gameState.weather.isRaining) {
+        // Als het regent, verhoog de duur
+        gameState.weather.rainDuration++;
+        
+        // Stop de regen als de maximale duur is bereikt
+        if (gameState.weather.rainDuration >= gameState.weather.maxRainDuration) {
+            stopRain();
+        } else {
+            // Extra effect op geluk tijdens langdurige regen
+            gameState.happiness = Math.max(0, gameState.happiness - 2);
+        }
+    } else {
+        // Als het niet regent, 30% kans dat het gaat regenen
+        if (Math.random() < 0.3) {
+            startRain();
+        }
+    }
+}
+
+export { 
+    gameState
+};

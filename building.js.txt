@@ -1,0 +1,421 @@
+import * as THREE from 'three';
+import languageManager from './languageManager';
+
+// Building models with more detailed geometry
+const buildingModels = {
+    house: function() {
+        const group = new THREE.Group();
+        
+        // Materials for house with more vibrant colors
+        const wallMaterial = new THREE.MeshStandardMaterial({ 
+            color: 0xfff5ea,  // Even warmer white
+            emissive: 0x444444, // Much stronger glow
+            emissiveIntensity: 0.4
+        });
+        const roofMaterial = new THREE.MeshStandardMaterial({ 
+            color: 0xc85000,  // More vibrant brown
+            emissive: 0x401500, // Stronger warm glow
+            emissiveIntensity: 0.5
+        });
+        const doorMaterial = new THREE.MeshStandardMaterial({ 
+            color: 0xa06040,  // Richer brown
+            emissive: 0x402010, // Stronger warm glow
+            emissiveIntensity: 0.5
+        });
+        const windowMaterial = new THREE.MeshStandardMaterial({ 
+            color: 0xd0f0ff,  // Even brighter blue
+            emissive: 0x4080c0, // Strong window glow
+            emissiveIntensity: 0.8,
+            transparent: true,
+            opacity: 0.9
+        });
+        const doorKnobMaterial = new THREE.MeshStandardMaterial({ 
+            color: 0xFFD700,
+            emissive: 0x806000, // Strong golden glow
+            emissiveIntensity: 1.0,
+            metalness: 1,
+            roughness: 0.2
+        });
+        
+        // Scale down for grid placement
+        const scale = 0.2;
+        
+        // Main building
+        const width = 5 * scale;
+        const height = 3 * scale;
+        const depth = 4 * scale;
+        
+        // Main structure
+        const mainGeometry = new THREE.BoxGeometry(width, height, depth);
+        const main = new THREE.Mesh(mainGeometry, wallMaterial);
+        main.position.y = height / 2;
+        main.castShadow = true;
+        main.receiveShadow = true;
+        group.add(main);
+        
+        // Roof
+        const roofHeight = 2 * scale;
+        const roofGeometry = new THREE.ConeGeometry(width / Math.sqrt(2) + 0.5 * scale, roofHeight, 4);
+        const roof = new THREE.Mesh(roofGeometry, roofMaterial);
+        roof.position.y = height + roofHeight / 2;
+        roof.rotation.y = Math.PI / 4;
+        roof.castShadow = true;
+        group.add(roof);
+        
+        // Door with frame
+        const doorWidth = 1 * scale;
+        const doorHeight = 2 * scale;
+        const doorGeometry = new THREE.PlaneGeometry(doorWidth, doorHeight);
+        const door = new THREE.Mesh(doorGeometry, doorMaterial);
+        door.position.set(0, doorHeight / 2, depth / 2 + 0.01 * scale);
+        group.add(door);
+        
+        // Door knob
+        const doorKnobGeometry = new THREE.SphereGeometry(0.05 * scale);
+        const doorKnob = new THREE.Mesh(doorKnobGeometry, doorKnobMaterial);
+        doorKnob.position.set(0.07 * scale, doorHeight / 2, depth / 2 + 0.02 * scale);
+        group.add(doorKnob);
+        
+        // Door frame
+        const doorFrameGeometry = new THREE.BoxGeometry(doorWidth + 0.1 * scale, doorHeight + 0.1 * scale, 0.05 * scale);
+        const doorFrameMaterial = new THREE.MeshStandardMaterial({ color: 0x8B4513 });
+        const doorFrame = new THREE.Mesh(doorFrameGeometry, doorFrameMaterial);
+        doorFrame.position.set(0, doorHeight / 2, depth / 2);
+        group.add(doorFrame);
+        
+        // Windows
+        const windowWidth = 0.8 * scale;
+        const windowHeight = 0.8 * scale;
+        const windowGeometry = new THREE.PlaneGeometry(windowWidth, windowHeight);
+        
+        // Front windows with window panes
+        const createWindowWithFrame = function(posX, posY, posZ, rotY = 0) {
+            const windowGroup = new THREE.Group();
+            
+            // Window pane
+            const windowPane = new THREE.Mesh(windowGeometry, windowMaterial);
+            windowPane.position.set(0, 0, 0.01 * scale);
+            windowGroup.add(windowPane);
+            
+            // Window frame
+            const frameWidth = windowWidth + 0.1 * scale;
+            const frameHeight = windowHeight + 0.1 * scale;
+            const frameThickness = 0.05 * scale;
+            
+            // Frame parts
+            const frameMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff });
+            
+            // Top frame
+            const topFrameGeometry = new THREE.BoxGeometry(frameWidth, frameThickness, frameThickness);
+            const topFrame = new THREE.Mesh(topFrameGeometry, frameMaterial);
+            topFrame.position.y = windowHeight / 2 + frameThickness / 2;
+            windowGroup.add(topFrame);
+            
+            // Bottom frame
+            const bottomFrame = new THREE.Mesh(topFrameGeometry, frameMaterial);
+            bottomFrame.position.y = -windowHeight / 2 - frameThickness / 2;
+            windowGroup.add(bottomFrame);
+            
+            // Left frame
+            const sideFrameGeometry = new THREE.BoxGeometry(frameThickness, frameHeight, frameThickness);
+            const leftFrame = new THREE.Mesh(sideFrameGeometry, frameMaterial);
+            leftFrame.position.x = -windowWidth / 2 - frameThickness / 2;
+            windowGroup.add(leftFrame);
+            
+            // Right frame
+            const rightFrame = new THREE.Mesh(sideFrameGeometry, frameMaterial);
+            rightFrame.position.x = windowWidth / 2 + frameThickness / 2;
+            windowGroup.add(rightFrame);
+            
+            // Window divider (cross)
+            const dividerHorizGeometry = new THREE.BoxGeometry(windowWidth, frameThickness / 2, frameThickness / 2);
+            const dividerHoriz = new THREE.Mesh(dividerHorizGeometry, frameMaterial);
+            windowGroup.add(dividerHoriz);
+            
+            const dividerVertGeometry = new THREE.BoxGeometry(frameThickness / 2, windowHeight, frameThickness / 2);
+            const dividerVert = new THREE.Mesh(dividerVertGeometry, frameMaterial);
+            windowGroup.add(dividerVert);
+            
+            // Position the complete window
+            windowGroup.position.set(posX, posY, posZ);
+            windowGroup.rotation.y = rotY;
+            
+            return windowGroup;
+        };
+        
+        // Add windows
+        const frontWindow1 = createWindowWithFrame(-1.5 * scale, 1.8 * scale, depth / 2 + 0.02 * scale);
+        group.add(frontWindow1);
+        
+        const frontWindow2 = createWindowWithFrame(1.5 * scale, 1.8 * scale, depth / 2 + 0.02 * scale);
+        group.add(frontWindow2);
+        
+        const sideWindow1 = createWindowWithFrame(width / 2 + 0.02 * scale, 1.8 * scale, 1 * scale, Math.PI / 2);
+        group.add(sideWindow1);
+        
+        const sideWindow2 = createWindowWithFrame(width / 2 + 0.02 * scale, 1.8 * scale, -1 * scale, Math.PI / 2);
+        group.add(sideWindow2);
+        
+        // Chimney
+        const chimneyWidth = 0.6 * scale;
+        const chimneyHeight = 1.5 * scale;
+        const chimneyGeometry = new THREE.BoxGeometry(chimneyWidth, chimneyHeight, chimneyWidth);
+        const chimney = new THREE.Mesh(chimneyGeometry, wallMaterial);
+        chimney.position.set(width / 3, height + roofHeight / 2 + 0.5 * scale, 0);
+        chimney.castShadow = true;
+        group.add(chimney);
+        
+        // Chimney cap
+        const chimneyCapGeometry = new THREE.BoxGeometry(chimneyWidth + 0.1 * scale, 0.1 * scale, chimneyWidth + 0.1 * scale);
+        const chimneyCap = new THREE.Mesh(chimneyCapGeometry, new THREE.MeshStandardMaterial({ color: 0x333333 }));
+        chimneyCap.position.set(width / 3, height + roofHeight / 2 + 0.5 * scale + chimneyHeight / 2 + 0.05 * scale, 0);
+        group.add(chimneyCap);
+        
+        // Garage extension
+        const garageWidth = 3 * scale;
+        const garageHeight = 2.2 * scale;
+        const garageDepth = 2.5 * scale;
+        const garageGeometry = new THREE.BoxGeometry(garageWidth, garageHeight, garageDepth);
+        const garage = new THREE.Mesh(garageGeometry, wallMaterial);
+        garage.position.set(-width / 2 - garageWidth / 2, garageHeight / 2, 0);
+        garage.castShadow = true;
+        garage.receiveShadow = true;
+        group.add(garage);
+        
+        // Garage roof
+        const garageRoofGeometry = new THREE.BoxGeometry(garageWidth + 0.1 * scale, 0.1 * scale, garageDepth + 0.1 * scale);
+        const garageRoof = new THREE.Mesh(garageRoofGeometry, roofMaterial);
+        garageRoof.position.set(-width / 2 - garageWidth / 2, garageHeight + 0.05 * scale, 0);
+        group.add(garageRoof);
+        
+        // Garage door
+        const garageDoorWidth = 2.2 * scale;
+        const garageDoorHeight = 1.8 * scale;
+        const garageDoorGeometry = new THREE.PlaneGeometry(garageDoorWidth, garageDoorHeight);
+        const garageDoor = new THREE.Mesh(garageDoorGeometry, doorMaterial);
+        garageDoor.position.set(-width / 2 - garageWidth / 2, garageDoorHeight / 2, garageDepth / 2 + 0.01 * scale);
+        group.add(garageDoor);
+        
+        // Garage door panels
+        const panelWidth = garageDoorWidth / 3;
+        const panelHeight = garageDoorHeight / 3;
+        const panelGeometry = new THREE.PlaneGeometry(panelWidth - 0.03 * scale, panelHeight - 0.03 * scale);
+        const panelMaterial = new THREE.MeshStandardMaterial({ color: 0x5c4033 });
+        
+        for (let x = 0; x < 3; x++) {
+          for (let y = 0; y < 3; y++) {
+            const panel = new THREE.Mesh(panelGeometry, panelMaterial);
+            panel.position.set(
+              -width / 2 - garageWidth / 2 + (x - 1) * panelWidth,
+              garageDoorHeight / 2 + (y - 1) * panelHeight,
+              garageDepth / 2 + 0.015 * scale
+            );
+            group.add(panel);
+          }
+        }
+        
+        // Foundation
+        const foundation = new THREE.Mesh(
+            new THREE.BoxGeometry(width + garageWidth + 0.2 * scale, 0.1 * scale, depth + 0.2 * scale),
+            new THREE.MeshStandardMaterial({ color: 0x696969 })
+        );
+        foundation.position.y = -0.05 * scale;
+        foundation.position.x = -garageWidth / 2;
+        group.add(foundation);
+        
+        // Garden path
+        const path = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.6 * scale, 0.6 * scale),
+            new THREE.MeshStandardMaterial({ color: 0xA9A9A9, side: THREE.DoubleSide })
+        );
+        path.rotation.x = -Math.PI / 2;
+        path.position.set(0, 0.01 * scale, depth / 2 + 0.3 * scale);
+        group.add(path);
+        
+        return group;
+    },
+    villa: function() {
+        const group = new THREE.Group();
+        
+        // Materials for house
+        const wallMaterial = new THREE.MeshStandardMaterial({ color: 0xe8e0d0, roughness: 0.7 });
+        const roofMaterial = new THREE.MeshStandardMaterial({ color: 0x8b4513, roughness: 0.9 });
+        const doorMaterial = new THREE.MeshStandardMaterial({ color: 0x6d4c41, roughness: 0.5 });
+        const windowMaterial = new THREE.MeshStandardMaterial({ color: 0xadd8e6, metalness: 0.3, roughness: 0.2 });
+        const woodMaterial = new THREE.MeshStandardMaterial({ color: 0x8b4513, roughness: 0.8 });
+        const chimneyCap = new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.6 });
+        const fenceMaterial = new THREE.MeshStandardMaterial({ color: 0xd2b48c, roughness: 0.7 });
+        const bushMaterial = new THREE.MeshStandardMaterial({ color: 0x006400 });
+        
+        // Override createWindowWithPanes so it doesn't get called for the villa model
+        // This prevents floating windows that might be added from the house model inheritance
+        const createWindowWithPanes = function() {
+            // Do nothing - this is just to override the function and prevent any calls
+        };
+        
+        // Scale to fill a 3x2 grid exactly
+        // The model should be centered in the 3x2 grid
+        const scale = 0.2;
+        
+        // Main building - wider to fill more of the 3 cells
+        const width = 7 * scale;  // Increased width to better fill the 3-cell width
+        const height = 3 * scale;
+        const depth = 4 * scale;
+        
+        // Main structure
+        const mainGeometry = new THREE.BoxGeometry(width, height, depth);
+        const main = new THREE.Mesh(mainGeometry, wallMaterial);
+        main.position.y = height / 2;
+        main.position.x = 0.3; // Shifted to center in the 3x2 grid
+        main.castShadow = true;
+        main.receiveShadow = true;
+        group.add(main);
+        
+        // Roof
+        const roofHeight = 2 * scale;
+        const roofGeometry = new THREE.ConeGeometry(width / Math.sqrt(2) + 0.5 * scale, roofHeight, 4);
+        const roof = new THREE.Mesh(roofGeometry, roofMaterial);
+        roof.position.y = height + roofHeight / 2;
+        roof.position.x = 0.3; // Shifted to align with the main building
+        roof.rotation.y = Math.PI / 4;
+        roof.castShadow = true;
+        group.add(roof);
+        
+        // Door
+        const doorWidth = 1 * scale;
+        const doorHeight = 2 * scale;
+        const doorGeometry = new THREE.PlaneGeometry(doorWidth, doorHeight);
+        const door = new THREE.Mesh(doorGeometry, doorMaterial);
+        door.position.set(0.3, doorHeight / 2, depth / 2 + 0.01 * scale);
+        group.add(door);
+        
+        // Door knob
+        const doorKnobGeometry = new THREE.SphereGeometry(0.05 * scale, 8, 8);
+        const doorKnobMaterial = new THREE.MeshStandardMaterial({ color: 0xffcc00, metalness: 0.8 });
+        const doorKnob = new THREE.Mesh(doorKnobGeometry, doorKnobMaterial);
+        doorKnob.position.set(0.37, 1 * scale, depth / 2 + 0.05 * scale);
+        group.add(doorKnob);
+        
+        // Windows
+        const windowWidth = 0.8 * scale;
+        const windowHeight = 0.8 * scale;
+        const windowGeometry = new THREE.PlaneGeometry(windowWidth, windowHeight);
+        
+        // Front windows with frames
+        const createWindowWithFrame = function(posX, posY, posZ, rotY = 0) {
+            const windowGroup = new THREE.Group();
+            
+            // Window pane
+            const windowPane = new THREE.Mesh(windowGeometry, windowMaterial);
+            windowPane.position.set(0, 0, 0.01 * scale);
+            windowGroup.add(windowPane);
+            
+            // Window frame
+            const frameWidth = windowWidth + 0.1 * scale;
+            const frameHeight = windowHeight + 0.1 * scale;
+            const frameThickness = 0.05 * scale;
+            
+            // Frame parts
+            const frameMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff });
+            
+            // Top frame
+            const topFrameGeometry = new THREE.BoxGeometry(frameWidth, frameThickness, frameThickness);
+            const topFrame = new THREE.Mesh(topFrameGeometry, frameMaterial);
+            topFrame.position.y = windowHeight / 2 + frameThickness / 2;
+            windowGroup.add(topFrame);
+            
+            // Bottom frame
+            const bottomFrame = new THREE.Mesh(topFrameGeometry, frameMaterial);
+            bottomFrame.position.y = -windowHeight / 2 - frameThickness / 2;
+            windowGroup.add(bottomFrame);
+            
+            // Left frame
+            const sideFrameGeometry = new THREE.BoxGeometry(frameThickness, frameHeight, frameThickness);
+            const leftFrame = new THREE.Mesh(sideFrameGeometry, frameMaterial);
+            leftFrame.position.x = -windowWidth / 2 - frameThickness / 2;
+            windowGroup.add(leftFrame);
+            
+            // Right frame
+            const rightFrame = new THREE.Mesh(sideFrameGeometry, frameMaterial);
+            rightFrame.position.x = windowWidth / 2 + frameThickness / 2;
+            windowGroup.add(rightFrame);
+            
+            // Window divider (cross)
+            const dividerHorizGeometry = new THREE.BoxGeometry(windowWidth, frameThickness / 2, frameThickness / 2);
+            const dividerHoriz = new THREE.Mesh(dividerHorizGeometry, frameMaterial);
+            windowGroup.add(dividerHoriz);
+            
+            const dividerVertGeometry = new THREE.BoxGeometry(frameThickness / 2, windowHeight, frameThickness / 2);
+            const dividerVert = new THREE.Mesh(dividerVertGeometry, frameMaterial);
+            windowGroup.add(dividerVert);
+            
+            // Position the complete window
+            windowGroup.position.set(posX, posY, posZ);
+            windowGroup.rotation.y = rotY;
+            
+            return windowGroup;
+        };
+        
+        // Add windows - spaced out more to fill the wider building
+        // Remove front windows that might be floating
+        // const frontWindow1 = createWindowWithFrame(-1.0 + 0.3, 1.8 * scale, depth / 2 + 0.02 * scale);
+        // group.add(frontWindow1);
+        
+        // const frontWindow2 = createWindowWithFrame(1.0 + 0.3, 1.8 * scale, depth / 2 + 0.02 * scale);
+        // group.add(frontWindow2);
+        
+        // Restore the side windows that are correctly positioned in the walls
+        const sideWindow1 = createWindowWithFrame(width / 2 + 0.02 * scale + 0.3, 1.8 * scale, 1 * scale, Math.PI / 2);
+        group.add(sideWindow1);
+        
+        const sideWindow2 = createWindowWithFrame(width / 2 + 0.02 * scale + 0.3, 1.8 * scale, -1 * scale, Math.PI / 2);
+        group.add(sideWindow2);
+        
+        // Keep the back windows commented out to remove floating windows
+        // const backWindow1 = createWindowWithFrame(-1.0 + 0.3, 1.8 * scale, -depth / 2 - 0.02 * scale, Math.PI);
+        // group.add(backWindow1);
+        
+        // const backWindow2 = createWindowWithFrame(1.0 + 0.3, 1.8 * scale, -depth / 2 - 0.02 * scale, Math.PI);
+        // group.add(backWindow2);
+        
+        // Chimney
+        const chimneyWidth = 0.6 * scale;
+        const chimneyHeight = 1.5 * scale;
+        const chimneyGeometry = new THREE.BoxGeometry(chimneyWidth, chimneyHeight, chimneyWidth);
+        const chimney = new THREE.Mesh(chimneyGeometry, wallMaterial);
+        chimney.position.set(width / 3 + 0.3, height + roofHeight / 2 + 0.5 * scale, 0);
+        chimney.castShadow = true;
+        group.add(chimney);
+        
+        // Chimney cap
+        const chimneyCapGeometry = new THREE.BoxGeometry(chimneyWidth + 0.1 * scale, 0.15 * scale, chimneyWidth + 0.1 * scale);
+        const chimneyCap1 = new THREE.Mesh(chimneyCapGeometry, chimneyCap);
+        chimneyCap1.position.set(width / 3 + 0.3, height + roofHeight / 2 + 0.5 * scale + chimneyHeight / 2 + 0.075 * scale, 0);
+        group.add(chimneyCap1);
+        
+        // Garage extension - positioned on the left side of the 3x2 grid
+        const garageWidth = 3 * scale;
+        const garageHeight = 2.2 * scale;
+        const garageDepth = 2.5 * scale;
+        const garageGeometry = new THREE.BoxGeometry(garageWidth, garageHeight, garageDepth);
+        const garage = new THREE.Mesh(garageGeometry, wallMaterial);
+        garage.position.set(-width / 2 - garageWidth / 2 + 0.3, garageHeight / 2, 0);
+        garage.castShadow = true;
+        garage.receiveShadow = true;
+        group.add(garage);
+        
+        // Garage roof
+        const garageRoofGeometry = new THREE.BoxGeometry(garageWidth + 0.2 * scale, 0.2 * scale, garageDepth + 0.2 * scale);
+        const garageRoof = new THREE.Mesh(garageRoofGeometry, roofMaterial);
+        garageRoof.position.set(-width / 2 - garageWidth / 2 + 0.3, garageHeight + 0.1 * scale, 0);
+        group.add(garageRoof);
+        
+        // Garage door
+        const garageDoorWidth = 2.2 * scale;
+        const garageDoorHeight = 1.8 * scale;
+        const garageDoorGeometry = new THREE.PlaneGeometry(garageDoorWidth, garageDoorHeight);
+        const garageDoor = new THREE.Mesh(garageDoorGeometry, doorMaterial);
+        garageDoor.position.set(-width / 2 - garageWidth / 2 + 0.3, garageHeight / 2 - 0.2 * scale, garageDepth / 2 + 0.01 * scale);
+        group.add(garageDoor);
+        
+        // Porch

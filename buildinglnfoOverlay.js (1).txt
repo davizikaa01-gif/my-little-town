@@ -1,0 +1,171 @@
+import * as THREE from 'three';
+import languageManager from './languageManager';
+import { houseHasRoadConnection } from './buildings';
+
+class BuildingInfoOverlay {
+    constructor() {
+        this.sprites = new Map(); // Map to store sprites for each info type
+        this.currentBuilding = null;
+        this.spriteGroup = new THREE.Group();
+        this.visible = false;
+        
+        // Configuration
+        this.config = {
+            spriteHeight: 0.8,          // Increased height of each sprite
+            horizontalSpacing: 0.9,      // Increased spacing to prevent overlap
+            verticalOffset: 0.5,        // Keep same vertical offset
+            spriteScale: 1.2,           // Increased overall scale
+            positiveColor: '#00FF00',   // Color for positive values
+            negativeColor: '#FF0000',   // Color for negative values
+            neutralColor: '#FFFFFF',    // Color for neutral values
+            backgroundColor: '#000000'   // Background color for text
+        };
+
+        // Define info types and their icons
+        this.infoTypes = [
+            { key: 'income', icon: '💰', getValue: (building) => building.userData.income || 0 },
+            { key: 'population', icon: '👥', getValue: (building) => building.userData.population || 0 },
+            { key: 'happiness', icon: '😊', getValue: (building) => building.userData.happiness || 0 },
+            { key: 'connectsRoads', icon: '🛣️', getValue: (building) => {
+                if (!building.userData || building.userData.gridX === undefined || building.userData.gridZ === undefined) return '✗';
+                return houseHasRoadConnection(window.gameState, building.userData.gridX, building.userData.gridZ) ? '✓' : '✗';
+            }}
+        ];
+
+        this.initSprites();
+    }
+
+    initSprites() {
+        this.infoTypes.forEach((type, index) => {
+            const sprite = this.createInfoSprite(type.icon);
+            sprite.visible = false;
+            // Position sprites horizontally instead of vertically
+            sprite.position.x = (index - (this.infoTypes.length - 1) / 2) * this.config.horizontalSpacing;
+            sprite.position.y = this.config.verticalOffset;
+            this.sprites.set(type.key, sprite);
+            this.spriteGroup.add(sprite);
+        });
+    }
+
+    createInfoSprite(icon) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 512;  // Doubled for sharper text
+        canvas.height = 256; // Doubled for sharper text
+        const context = canvas.getContext('2d');
+
+        // Create sprite texture
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.minFilter = THREE.LinearFilter; // Sharper text
+        texture.magFilter = THREE.LinearFilter; // Sharper text
+        const spriteMaterial = new THREE.SpriteMaterial({ 
+            map: texture,
+            transparent: true
+        });
+
+        const sprite = new THREE.Sprite(spriteMaterial);
+        sprite.scale.set(this.config.spriteHeight * this.config.spriteScale, 
+                        this.config.spriteHeight * this.config.spriteScale / 2, 1);
+        
+        // Store canvas and context for updates
+        sprite.userData = { canvas, context };
+        
+        return sprite;
+    }
+
+    updateSpriteText(sprite, icon, value, color = this.config.neutralColor) {
+        const { canvas, context } = sprite.userData;
+        context.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Background with rounded corners
+        context.fillStyle = this.config.backgroundColor + '88'; // Semi-transparent
+        context.beginPath();
+        const radius = 40; // Increased radius for larger canvas
+        context.roundRect(0, 0, canvas.width, canvas.height, radius);
+        context.fill();
+
+        // Text settings
+        context.textAlign = 'center';
+        context.textBaseline = 'middle';
+        
+        // Draw icon - larger font size
+        context.font = '100px Arial';
+        context.fillText(icon, canvas.width * 0.3, canvas.height * 0.5);
+
+        // Draw value - larger font size
+        context.font = 'bold 80px Arial';
+        context.fillStyle = color;
+        context.fillText(value.toString(), canvas.width * 0.7, canvas.height * 0.5);
+
+        // Update texture
+        sprite.material.map.needsUpdate = true;
+    }
+
+    show(building) {
+        if (!building) return;
+        
+        this.currentBuilding = building;
+        this.visible = true;
+        
+        // Position sprite group just above building
+        const boundingBox = new THREE.Box3().setFromObject(building);
+        const buildingHeight = boundingBox.max.y - boundingBox.min.y;
+        
+        // Get the world position of the building's center
+        const buildingWorldPos = new THREE.Vector3();
+        building.getWorldPosition(buildingWorldPos);
+        
+        // Set sprite group position to the world position
+        this.spriteGroup.position.copy(buildingWorldPos);
+        this.spriteGroup.position.y = buildingWorldPos.y + buildingHeight + this.config.verticalOffset;
+
+        // Update and show sprites
+        this.updateValues();
+        
+        // Add sprite group to building's parent (scene) instead of the building
+        if (building.parent) {
+            building.parent.add(this.spriteGroup);
+        }
+    }
+
+    hide() {
+        if (this.spriteGroup.parent) {
+            this.spriteGroup.parent.remove(this.spriteGroup);
+        }
+        this.currentBuilding = null;
+        this.visible = false;
+        this.sprites.forEach(sprite => sprite.visible = false);
+    }
+
+    updateValues() {
+        if (!this.visible || !this.currentBuilding) return;
+
+        this.infoTypes.forEach(type => {
+            const sprite = this.sprites.get(type.key);
+            if (sprite) {
+                const value = type.getValue(this.currentBuilding);
+                let color = this.config.neutralColor;
+                
+                // Determine color based on value
+                if (type.key !== 'connectsRoads') {
+                    if (value > 0) color = this.config.positiveColor;
+                    else if (value < 0) color = this.config.negativeColor;
+                }
+
+                this.updateSpriteText(sprite, type.icon, value, color);
+                sprite.visible = true;
+            }
+        });
+    }
+
+    // Call this in your render loop
+    update(camera) {
+        if (!this.visible) return;
+        
+        // Make sprites face the camera
+        this.sprites.forEach(sprite => {
+            sprite.quaternion.copy(camera.quaternion);
+        });
+    }
+}
+
+export default BuildingInfoOverlay;
